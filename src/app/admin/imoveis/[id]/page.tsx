@@ -10,6 +10,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { formatBRL, formatArea, STATUS_LABEL, plural } from "@/lib/format";
 import MiniMapa from "@/components/map/MiniMapa";
 import DecisaoBotoes from "./DecisaoBotoes";
+import MarcarVendido from "./MarcarVendido";
 import PainelFluxoImovel from "@/components/fluxo-imovel/PainelFluxoImovel";
 import RevisaoBotoes from "./RevisaoBotoes";
 import MatriculaAdmin from "./MatriculaAdmin";
@@ -382,6 +383,12 @@ export default async function AnaliseImovel
       </Bloco>
 
       <PainelFluxoImovel propertyId={p.id} />
+
+      {!["vendido", "historico", "reprovado"].includes(p.status) && (eu.role === "admin_central" || decide || eu.setores.includes("comercial")) && (
+        <Bloco titulo="Vendido" subtitulo="Vendeu? Tire o anúncio do ar e guarde o valor real da venda. O valor não aparece no site: alimenta a avaliação da região.">
+          <MarcarVendido propertyId={p.id} valorPedido={p.valor == null ? null : Number(p.valor)} />
+        </Bloco>
+      )}
 
       <Bloco titulo="Decisão" className="border-l-4 border-l-verde">
         {decide ? <DecisaoBotoes propertyId={p.id} />
