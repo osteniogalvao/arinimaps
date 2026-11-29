@@ -13,7 +13,7 @@ type Doc = {
 };
 
 const TIPOS = [
-  ["matricula", "Matrícula / escritura"], ["edital", "Edital do leilão"], ["ccir_itr", "CCIR / ITR"], ["car", "CAR"], ["itr", "ITR"],
+  ["matricula", "Matrícula / escritura"], ["iptu", "IPTU"], ["edital", "Edital do leilão"], ["ccir_itr", "CCIR / ITR"], ["car", "CAR"], ["itr", "ITR"],
   ["dwg", "Planta / DWG"], ["autorizacao", "Termo de exclusividade / contrato do leilão"], ["outro", "Outro"],
 ] as const;
 
