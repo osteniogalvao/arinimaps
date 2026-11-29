@@ -42,6 +42,32 @@ function Funcao({ p, pode, salvar }: { p: Pessoa; pode: boolean; salvar: (cargo:
   );
 }
 
+/** Acesso criado com senha: mensagem pronta para copiar ou mandar no WhatsApp (Carlos, 28/11/2026). */
+function AcessoPronto({ nome, email, senha, entrar, telefone, aoFechar }: { nome: string; email: string; senha: string; entrar: string; telefone: string; aoFechar: () => void }) {
+  const [copiado, setCopiado] = useState(false);
+  const texto = `Olá, ${nome || "tudo bem"}! Seu acesso à Central ARINI está pronto.\nEntre por: ${entrar}\nE-mail: ${email}\nSenha: ${senha}\nDepois do primeiro acesso, troque a senha em Meu painel.`;
+  const numero = telefone.replace(/\D/g, "");
+  const wa = "https://wa.me/" + (numero.length <= 11 ? "55" + numero : numero) + "?text=" + encodeURIComponent(texto);
+  return (
+    <div className="cartao border-verde/40 p-5 space-y-3" role="status">
+      <div className="flex items-start justify-between gap-3">
+        <p className="font-semibold text-texto">Acesso de {nome || email} pronto</p>
+        <button type="button" aria-label="Fechar" onClick={aoFechar} className="text-texto-2 hover:text-texto"><X className="size-4" /></button>
+      </div>
+      <textarea readOnly rows={5} value={texto} onFocus={(e) => e.currentTarget.select()} aria-label="Mensagem de acesso"
+        className="w-full rounded-lg border border-linha-forte bg-superficie-2 px-3 py-2 text-sm text-texto" />
+      <div className="flex flex-wrap gap-3">
+        <button type="button" className="btn-verde px-4 py-2 text-sm"
+          onClick={() => navigator.clipboard.writeText(texto).then(() => setCopiado(true)).catch(() => undefined)}>
+          {copiado ? "Copiado" : "Copiar mensagem"}
+        </button>
+        {numero.length >= 10 && <a href={wa} target="_blank" rel="noopener noreferrer" className="btn-contorno px-4 py-2 text-sm">Mandar no WhatsApp</a>}
+      </div>
+      <p className="text-xs text-texto-2">A senha aparece só agora. Ao fechar, ela não fica guardada na tela.</p>
+    </div>
+  );
+}
+
 /**
  * Link de primeiro acesso, para mandar à pessoa (WhatsApp ou e-mail). Mostrado
  * uma vez, logo depois do convite ou de "Gerar link".
@@ -80,11 +106,13 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
   const [erro, setErro] = useState("");
   const [msg, setMsg] = useState("");
   const [criando, setCriando] = useState(false);
-  const vazio = { nome: "", email: "", senha: "", cargo: "",
+  const vazio = { nome: "", email: "", senha: "", cargo: "", cpf: "", telefone: "",
     setores: setorUnico && gere.includes(setorUnico) ? [setorUnico] : gere.length === 1 ? [gere[0]] : [] as string[] };
   // convite: por link (a pessoa cria a senha) ou com senha provisória
   const [modo, setModo] = useState<"link" | "senha">("link");
   const [linkGerado, setLinkGerado] = useState<{ link: string; nome: string } | null>(null);
+  // acesso com senha: mensagem pronta (e-mail, senha e link de entrar) para mandar à pessoa
+  const [acessoPronto, setAcessoPronto] = useState<{ nome: string; email: string; senha: string; entrar: string; telefone: string } | null>(null);
   const [form, setForm] = useState(vazio);
   const [adicionar, setAdicionar] = useState<Record<string, string>>({});
 
@@ -95,10 +123,12 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
 
   async function chamar(body: Record<string, unknown>, ok?: string, nomeLink?: string) {
     setOcupado(true); setErro(""); setMsg("");
-    const r = await enviarJson<{ link?: string }>("/api/admin/equipe", "POST", body);
+    const r = await enviarJson<{ link?: string; entrar?: string; aviso?: string }>("/api/admin/equipe", "POST", body);
     setOcupado(false);
     if (!r.ok) { setErro([r.erro.mensagem, r.erro.motivo].filter(Boolean).join(" — ")); return false; }
-    if (ok) setMsg(ok);
+    if (ok) setMsg(r.dados?.aviso ?? ok);
+    if (r.dados?.entrar && typeof body.senha === "string")
+      setAcessoPronto({ nome: String(body.nome ?? ""), email: String(body.email ?? ""), senha: body.senha, entrar: r.dados.entrar, telefone: String(body.telefone ?? "") });
     if (r.dados?.link) setLinkGerado({ link: r.dados.link, nome: nomeLink ?? "a pessoa" });
     router.refresh();
     return true;
@@ -129,7 +159,7 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
         <div className="cartao p-6 space-y-5">
           <p className="lp-display text-lg text-texto">{setorUnico ? "Adicionar pessoa ao setor" : "Novo acesso da equipe"}</p>
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Como a pessoa vai entrar">
-            {([["link", "Por link (a pessoa cria a senha)"], ["senha", "Com senha provisória"]] as const).map(([v, r]) => (
+            {([["link", "Por link (a pessoa cria a senha)"], ["senha", "Eu crio a senha da pessoa"]] as const).map(([v, r]) => (
               <button key={v} type="button" role="radio" aria-checked={modo === v} onClick={() => setModo(v)}
                 className={"rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors " +
                   (modo === v ? "border-verde bg-verde/10 text-verde" : "border-linha-forte text-texto-2 hover:text-texto")}>
@@ -142,8 +172,14 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
               <input className={CAMPO} value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></label>
             <label className="block"><span className={ROTULO}>E-mail de acesso</span>
               <input className={CAMPO} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+            <label className="block"><span className={ROTULO}>CPF (opcional)</span>
+              <input className={CAMPO} inputMode="numeric" maxLength={18} placeholder="000.000.000-00"
+                value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })} /></label>
+            <label className="block"><span className={ROTULO}>WhatsApp (opcional)</span>
+              <input className={CAMPO} inputMode="tel" maxLength={20} placeholder="(34) 99999-9999"
+                value={form.telefone} onChange={(e) => setForm({ ...form, telefone: e.target.value })} /></label>
             {modo === "senha" && (
-              <label className="block"><span className={ROTULO}>Senha provisória</span>
+              <label className="block"><span className={ROTULO}>Senha de acesso</span>
                 <CampoSenha className={CAMPO} autoComplete="new-password" placeholder={`Mínimo ${SENHA_MIN} caracteres, letras e números`}
                   value={form.senha} onChange={(e) => setForm({ ...form, senha: e.target.value })} /></label>
             )}
@@ -174,7 +210,7 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
             onClick={async () => {
               const ok = modo === "link"
                 ? await chamar({ acao: "convidar", ...form, senha: undefined }, `${form.nome || "Pessoa"} foi adicionada. Mande o link abaixo.`, form.nome)
-                : await chamar({ acao: "criar", ...form }, `Acesso criado para ${form.email}. Passe a senha provisória à pessoa.`);
+                : await chamar({ acao: "criar", ...form }, `Acesso criado para ${form.email}. Mande a mensagem abaixo para a pessoa.`);
               if (ok) { setCriando(false); setForm(vazio); }
             }}>
             {modo === "link" ? "Adicionar e gerar link" : "Criar acesso"}
@@ -185,6 +221,7 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
       {erro && <p role="alert" className="rounded-xl border border-critico/40 bg-critico/10 px-4 py-3 text-sm font-semibold text-critico">{erro}</p>}
       {msg && <p className="rounded-xl border border-verde/30 bg-verde/10 px-4 py-3 text-sm font-semibold text-verde">{msg}</p>}
       {linkGerado && <LinkGerado link={linkGerado.link} nome={linkGerado.nome} aoFechar={() => setLinkGerado(null)} />}
+      {acessoPronto && <AcessoPronto {...acessoPronto} aoFechar={() => setAcessoPronto(null)} />}
 
       {organiza && !setorUnico && semSetor.length > 0 && (
         <div className="cartao border-alerta/40 p-5">
