@@ -5,6 +5,8 @@ import RaioDaConsulta from "@/components/rural/RaioDaConsulta";
 import { direitosDoTour } from "@/lib/map/acesso-tour";
 import type { Acesso } from "@/lib/planos";
 import Tour3D from "./Tour3D";
+import BotaoLinkExclusivo from "@/components/compartilhar/BotaoLinkExclusivo";
+import { linkDeTodasAsAreas } from "@/lib/links/exclusivo";
 
 /** Camadas que o perfil liga no Tour 3D; o mapa da consulta oferece as mesmas (vídeo do Carlos, 17/11, 22h00). */
 export async function camadasDaSessao(sessao: { user: { entradaAtiva: string | null } | null; acesso: Acesso }) {
@@ -28,7 +30,9 @@ export function atalhoTour(camadas: Awaited<ReturnType<typeof camadasDaSessao>>,
  */
 export async function tourDaArea(
   sessao: { user: { entradaAtiva: string | null } | null; acesso: Acesso },
-  dados: { caminho: string; raio: number; abrir: boolean; geometria: GeoJSON.Geometry; titulo: string; area: string; car?: string },
+  dados: { caminho: string; raio: number; abrir: boolean; geometria: GeoJSON.Geometry; titulo: string; area: string; car?: string;
+    /** alvo do link exclusivo: `car:<cod>`, `lote:<id>` ou `area:<sha1>` */
+    alvo?: string },
 ) {
   const camadas = await camadasDaSessao(sessao);
   const raio = <RaioDaConsulta raioM={dados.raio} />;
@@ -37,8 +41,10 @@ export async function tourDaArea(
     return raio;
   }
   const voltar = dados.caminho + "?raio_m=" + dados.raio;
+  // áudio do Carlos (29/11/2026, 12h16): nos planos maiores, o link exclusivo do tour vale para qualquer área
   if (!dados.abrir) return <div className="space-y-4">
     <BotaoLink href={voltar + "&tour=1"} variante="ouro">Tour 3D da área</BotaoLink>
+    {dados.alvo && linkDeTodasAsAreas(sessao.acesso) && <BotaoLinkExclusivo consulta={dados.alvo} titulo={`${dados.titulo.toLowerCase()} (${dados.area})`} />}
     {raio}
   </div>;
   const limites = bbox(dados.geometria) as [number, number, number, number];

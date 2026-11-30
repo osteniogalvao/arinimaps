@@ -91,7 +91,7 @@ export default async function ConsultaCar({ params, searchParams }: PageProps<"/
   const area = p.area_ha ? formatArea(Number(p.area_ha) * 10_000, "rural") : "—";
   const situacao = STATUS[p.status ?? ""] ?? p.status ?? "—";
   const abrir = (await searchParams).tour === "1";
-  const tour = await tourDaArea(consulta, { abrir, geometria: car.geometry, caminho: "/consulta/car/" + encodeURIComponent(p.cod), raio: raioM, titulo: "Área do CAR", area, car:p.cod });
+  const tour = await tourDaArea(consulta, { abrir, geometria: car.geometry, caminho: "/consulta/car/" + encodeURIComponent(p.cod), raio: raioM, titulo: "Área do CAR", area, car:p.cod, alvo: "car:" + p.cod });
   if (abrir) return tour;
   const camadasTour = await camadasDaSessao(consulta);
   const atualizado = p.atualizado_sicar ? new Date(p.atualizado_sicar).toLocaleDateString("pt-BR") : "—";

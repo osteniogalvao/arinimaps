@@ -9,7 +9,12 @@ import { linkWhatsApp } from "@/lib/compartilhar";
  * para ela encaminhar para uma pessoa apenas". O link abre em um aparelho só;
  * repassado, avisa que já foi usado. Cada clique gera um link novo.
  */
-export default function BotaoLinkExclusivo({ codigo, titulo }: { codigo: string; titulo: string }) {
+export default function BotaoLinkExclusivo({ codigo, consulta, titulo }: {
+  codigo?: string;
+  /** área da consulta (`car:<cod>`, `lote:<id>`, `area:<sha1>`), nos planos maiores — áudio do Carlos, 29/11/2026 */
+  consulta?: string;
+  titulo: string;
+}) {
   const [aberto, setAberto] = useState(false);
   const [para, setPara] = useState("");
   const [dias, setDias] = useState(7);
@@ -23,7 +28,7 @@ export default function BotaoLinkExclusivo({ codigo, titulo }: { codigo: string;
     setGerando(true); setErro(""); setRevogado(false);
     const r = await fetch("/api/links-exclusivos", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ codigo, destinatario: para, dias }),
+      body: JSON.stringify({ ...(consulta ? { consulta } : { codigo }), destinatario: para, dias }),
     }).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
     setGerando(false);

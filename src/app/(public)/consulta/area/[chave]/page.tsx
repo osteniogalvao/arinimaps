@@ -49,7 +49,7 @@ export default async function ConsultaAreaDesenhada({ params, searchParams }: Pa
 
   const tamanho = formatArea(Number(area.area_ha) * 10_000, Number(area.area_ha) >= 1 ? "rural" : "urbano");
   const abrir = (await searchParams).tour === "1";
-  const tour = await tourDaArea(consulta, { abrir, geometria: area.geometry, caminho: "/consulta/area/" + chave.slice(4), raio: raioM, titulo: "Área desenhada", area: tamanho });
+  const tour = await tourDaArea(consulta, { abrir, geometria: area.geometry, caminho: "/consulta/area/" + chave.slice(4), raio: raioM, titulo: "Área desenhada", area: tamanho, alvo: "area:" + chave.slice(4) });
   if (abrir) return tour;
   const camadasTour = await camadasDaSessao(consulta);
   const municipio = area.municipio ?? "fora da região cadastrada";

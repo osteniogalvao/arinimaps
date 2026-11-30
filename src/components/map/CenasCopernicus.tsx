@@ -5,7 +5,7 @@ import type { Map as MLMap } from "maplibre-gl";
 import { CloudSun, Leaf, Satellite, Search } from "lucide-react";
 
 /** Faixas do NDVI — as mesmas de src/lib/sentinel/copernicus.ts (servidor). */
-const LEGENDA_NDVI = [
+export const LEGENDA_NDVI = [
   { nome: "água / sem vegetação", cor: "#3B6E8F" },
   { nome: "solo exposto", cor: "#B5835A" },
   { nome: "vegetação baixa", cor: "#E2C65B" },
