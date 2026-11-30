@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { enviarArquivo, type ErroApi } from "@/lib/api/enviar";
 import { AvisoErro, AvisoOk } from "@/components/ui/Aviso";
 import { CAMPO, ROTULO } from "@/components/ui/Pagina";
-import { UploadCloud } from "lucide-react";
+import { MapPin, UploadCloud } from "lucide-react";
+import MarcarPontoPlanta from "./MarcarPontoPlanta";
 
 type Resposta = {
   mensagem?: string;
@@ -13,6 +14,7 @@ type Resposta = {
   linhas?: number;
   layers_cad?: number;
   zona?: number | string;
+  ancorada?: { movida: boolean; distancia_km: number } | null;
   municipio?: string | null;
   distancia_municipio_km?: number | null;
   dentro_do_municipio?: boolean | null;
@@ -61,7 +63,12 @@ export default function CartografiaUpload({ municipios }: { municipios: Municipi
   const [nome, setNome] = useState("");
   const [municipio, setMunicipio] = useState("");
   const [distrito, setDistrito] = useState("");
-  const distritos = useDistritos(municipios.find((m) => m.id === municipio));
+  const mun = municipios.find((m) => m.id === municipio);
+  const distritos = useDistritos(mun);
+  // localizador (Carlos, 30/11): ponto marcado no mapa onde a planta fica
+  const [verMapa, setVerMapa] = useState(false);
+  const [ponto, setPonto] = useState<[number, number] | null>(null);
+  const [outro, setOutro] = useState(false);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [fase, setFase] = useState<"parado" | "enviando" | "convertendo">("parado");
   const [pct, setPct] = useState(0);
@@ -77,6 +84,7 @@ export default function CartografiaUpload({ municipios }: { municipios: Municipi
 
     const r = await enviarArquivo<Resposta>("/api/admin/cartografia", arquivo, {
       nome, municipality_id: municipio, ...(distrito.trim() ? { distrito: distrito.trim() } : {}),
+      ...(ponto ? { lng: String(ponto[0]), lat: String(ponto[1]) } : {}),
     }, (p) => {
       setPct(p);
       if (p >= 100) setFase("convertendo");
@@ -85,7 +93,7 @@ export default function CartografiaUpload({ municipios }: { municipios: Municipi
     setFase("parado");
     if (r.ok) {
       setOk(r.dados);
-      setNome(""); setArquivo(null);
+      setNome(""); setArquivo(null); setPonto(null);
       router.refresh();
     } else {
       setErro(r.erro);
@@ -102,29 +110,55 @@ export default function CartografiaUpload({ municipios }: { municipios: Municipi
         </label>
         <label className="block">
           <span className={ROTULO}>Município</span>
-          <select className={CAMPO} value={municipio} onChange={(e) => { setMunicipio(e.target.value); setDistrito(""); }}>
+          <select className={CAMPO} value={municipio} onChange={(e) => { setMunicipio(e.target.value); setDistrito(""); setOutro(false); setPonto(null); }}>
             <option value="">Município…</option>
             {municipios.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
           </select>
         </label>
         <label className="block sm:col-span-2">
           <span className={ROTULO}>Distrito <span className="font-normal text-texto-2">(deixe em branco se for a sede da cidade)</span></span>
-          <input className={CAMPO} list="distritos-ibge" disabled={!municipio} maxLength={80}
+          <input id="campo-distrito" className={CAMPO} list="distritos-ibge" disabled={!municipio} maxLength={80}
             placeholder={distritos.length ? `Ex.: ${distritos[0]}` : "Digite o nome do distrito"}
             value={distrito} onChange={(e) => setDistrito(e.target.value)} />
           <datalist id="distritos-ibge">{distritos.map((d) => <option key={d} value={d} />)}</datalist>
           {municipio && distritos.length > 0 && (
             <span className="mt-1.5 flex flex-wrap gap-1.5">
               {["", ...distritos].map((d) => (
-                <button key={d || "sede"} type="button" onClick={() => setDistrito(d)}
-                  className={`rounded-full border px-2.5 py-1 text-xs ${distrito === d ? "border-verde bg-verde/12 font-semibold text-texto" : "border-linha text-texto-2"}`}>
+                <button key={d || "sede"} type="button" onClick={() => { setDistrito(d); setOutro(false); }}
+                  className={`rounded-full border px-2.5 py-1 text-xs ${!outro && distrito === d ? "border-verde bg-verde/12 font-semibold text-texto" : "border-linha text-texto-2"}`}>
                   {d || "Sede"}
                 </button>
               ))}
+              <button type="button"
+                onClick={() => { setOutro(true); setDistrito(""); document.getElementById("campo-distrito")?.focus(); }}
+                className={`rounded-full border px-2.5 py-1 text-xs ${outro || (!!distrito && !distritos.includes(distrito)) ? "border-verde bg-verde/12 font-semibold text-texto" : "border-dashed border-linha text-texto-2"}`}>
+                Outro (digitar)
+              </button>
             </span>
           )}
-          <span className="mt-1 block text-xs text-texto-2">Cada distrito tem a sua planta. Enviar a planta de um distrito não mexe na da sede.</span>
+          <span className="mt-1 block text-xs text-texto-2">
+            Cada distrito tem a sua planta. Enviar a planta de um distrito não mexe na da sede.
+            {municipio && <> A lista vem do IBGE, que só traz os distritos oficiais: povoado, vila ou bairro que não aparece, é só digitar o nome.</>}
+          </span>
         </label>
+      </div>
+
+      <div className="space-y-2">
+        <button type="button" disabled={!municipio} onClick={() => setVerMapa((v) => !v)}
+          className="btn-contorno inline-flex items-center gap-2 px-4 py-2 text-sm disabled:opacity-50">
+          <MapPin className="size-4" />
+          {ponto ? "Ponto marcado no mapa" : verMapa ? "Esconder o mapa" : "Marcar no mapa onde fica a planta (opcional)"}
+        </button>
+        {verMapa && municipio && (
+          <>
+            <p className="text-xs text-texto-2">
+              Use quando a planta não cai no lugar sozinha ou o desenho não tem georreferência: ao publicar, ela vai
+              direto para o ponto marcado. Se o desenho já cair ali, a posição dele é mantida.
+              O ajuste fino continua em <strong className="text-texto">Calibrar sobre o satélite</strong>.
+            </p>
+            <MarcarPontoPlanta codigoIbge={mun?.codigo_ibge} ponto={ponto} aoMudar={setPonto} />
+          </>
+        )}
       </div>
 
       <label className="block">
@@ -177,7 +211,7 @@ export default function CartografiaUpload({ municipios }: { municipios: Municipi
             <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2 text-texto-2 text-[13px] pt-1">
               <p>Linhas no mapa: <strong className="text-texto">{fmt(ok.linhas ?? 0)}</strong></p>
               <p>Camadas do CAD: <strong className="text-texto">{ok.layers_cad}</strong></p>
-              <p>Sistema lido: <strong className="text-texto">{ok.zona === "graus" ? "graus (WGS84)" : `UTM ${ok.zona}S`}</strong></p>
+              <p>Sistema lido: <strong className="text-texto">{ok.zona === "graus" ? "graus (WGS84)" : ok.zona === "local" ? "local do CAD (posto no ponto marcado)" : `UTM ${ok.zona}S`}</strong></p>
               <p>Peso da planta: <strong className="text-texto">{((ok.bytes ?? 0) / MB).toFixed(1)} MB</strong></p>
               {ok.dentro_do_municipio != null && (
                 <p className="sm:col-span-2">

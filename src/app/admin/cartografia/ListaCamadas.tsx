@@ -147,7 +147,7 @@ export default function ListaCamadas() {
                 <p className="font-semibold text-texto">{c.nome}</p>
                 <p className="text-sm text-texto-2 tabular-nums">
                   {c.municipio}{c.distrito ? ` › distrito ${c.distrito}` : ""} · {c.tipo === "vector" ? "planta vetorial" : "imagem em tiles"}
-                  {c.zona ? ` · ${c.zona === "graus" ? "graus" : `UTM ${c.zona}S`}` : ""}
+                  {c.zona ? ` · ${c.zona === "graus" ? "graus" : c.zona === "local" ? "posta no ponto marcado" : `UTM ${c.zona}S`}` : ""}
                   {c.datum && ` · ${DATUM_LABEL[c.datum] ?? c.datum}`}
                   {desloc
                     ? ` · ajuste ${t!.offsetLesteM.toFixed(0)}m L / ${t!.offsetNorteM.toFixed(0)}m N`

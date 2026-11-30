@@ -10,6 +10,7 @@ import { centroDe } from "@/lib/geo/deslocar";
 import { ErroRaster, lerRaster } from "@/lib/cartografia/rasterUpload";
 import { CorpoMuitoGrande, limitarFluxo } from "@/lib/seguranca/corpo-limitado";
 import { salvarTextosPlanta, resumoTextos } from "@/lib/cartografia/textosPlanta";
+import { ancorarPlanta, pontoValido } from "@/lib/geo/ancorar";
 
 // Conversão de planta de cidade leva segundos, não milissegundos.
 export const maxDuration = 300;
@@ -61,6 +62,10 @@ export async function POST(request: Request) {
   const distrito = (q.get("distrito") ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
   const nomeArquivo = q.get("arquivo") ?? "";
   const zona = q.get("zona") ? Number(q.get("zona")) : undefined;
+  // ponto marcado no mapa (Carlos, 30/11): a planta é publicada ali
+  const pLng = Number(q.get("lng")), pLat = Number(q.get("lat"));
+  const ponto: [number, number] | undefined =
+    q.get("lng") && q.get("lat") && pontoValido(pLng, pLat) ? [pLng, pLat] : undefined;
   const tamanho = Number(request.headers.get("content-length") ?? 0);
 
   if (!request.body || !municipality_id || !nome || !nomeArquivo) {
@@ -97,7 +102,7 @@ export async function POST(request: Request) {
   if (ext === "dxf") {
     let convertido;
     try {
-      convertido = await converterDxf(limitarFluxo(request.body, LIMITE_MB * MB), zona);
+      convertido = await converterDxf(limitarFluxo(request.body, LIMITE_MB * MB), zona, ponto);
     } catch (e) {
       if (e instanceof CorpoMuitoGrande) return falha(413, "arquivo_grande", `A planta passa do limite de ${LIMITE_MB} MB.`);
       if (e instanceof ErroDxf) {
@@ -117,6 +122,9 @@ export async function POST(request: Request) {
         });
     }
 
+    // ---- ponto marcado no mapa: a planta vai até ele se ainda não cai lá ----
+    const ancorada = ponto ? ancorarPlanta(convertido, ponto) : null;
+
     // ---- a planta caiu dentro do município escolhido? ----
     // A pergunta é de sobreposição, não de distância até o centro: município
     // rural grande tem centroide longe da mancha urbana (ver migration 0017).
@@ -134,8 +142,10 @@ export async function POST(request: Request) {
     if (conferencia?.intersecta === false && (distanciaKm ?? 0) > 30) {
       return falha(400, "planta_fora_do_municipio",
         `A planta caiu a ${distanciaKm} km de ${conferencia.nome}.`, {
-          motivo: `O desenho foi lido como UTM zona ${convertido.zona} e o retângulo dele não encosta no território do município escolhido — o centro ficou em ${convertido.centro[1].toFixed(4)}, ${convertido.centro[0].toFixed(4)}.`,
-          solucao: "Confira se o município selecionado é o certo. Se for, o desenho pode estar em outra zona UTM ou em datum diferente — informe a zona no envio.",
+          motivo: `${ponto ? "O ponto marcado no mapa fica fora do município escolhido." : `O desenho foi lido como UTM zona ${convertido.zona}`} e o retângulo dele não encosta no território do município escolhido — o centro ficou em ${convertido.centro[1].toFixed(4)}, ${convertido.centro[0].toFixed(4)}.`,
+          solucao: ponto
+            ? "Confira se o município selecionado é o certo e marque o ponto dentro dele."
+            : "Confira se o município selecionado é o certo. Se for, marque no mapa o ponto onde a planta fica: ela é publicada ali.",
           detalhes: {
             centro_planta: convertido.centro, zona_detectada: convertido.zona,
             distancia_km: distanciaKm, municipio: conferencia.nome,
@@ -182,6 +192,8 @@ export async function POST(request: Request) {
         distancia_municipio_km: distanciaKm,
         dentro_do_municipio: conferencia?.intersecta ?? null,
         ...(distrito ? { distrito } : {}),
+        // a releitura dos números do DXF repete a mesma leitura e o mesmo deslocamento
+        ...(ponto ? { ancora: ponto, deslocamento_graus: ancorada?.deslocamento ?? [0, 0] } : {}),
         arquivo: arquivo.name,
         bytes_dxf: arquivo.size,
         extensao_km: [
@@ -222,6 +234,13 @@ export async function POST(request: Request) {
 
     const d = convertido.diagnostico;
     const avisos: string[] = [];
+    if (convertido.zona === "local") {
+      avisos.push("O desenho estava em coordenada local do CAD (sem georreferência): o centro dele foi posto no ponto marcado. Confira e ajuste em Calibrar sobre o satélite (girar e escala, se precisar).");
+    } else if (ancorada?.movida) {
+      avisos.push(`A planta caía a ${ancorada.distanciaKm.toLocaleString("pt-BR")} km do ponto marcado e foi levada até ele. O ajuste fino é em Calibrar sobre o satélite.`);
+    } else if (ancorada) {
+      avisos.push("A planta já caía no ponto marcado: a georreferência do desenho foi mantida.");
+    }
     if (conferencia?.intersecta === false) {
       avisos.push(`O desenho não encosta no território de ${conferencia.nome} (${distanciaKm} km de distância) — confira se o município é o certo.`);
     } else if (conferencia?.contido === false) {
@@ -248,6 +267,7 @@ export async function POST(request: Request) {
       distancia_municipio_km: distanciaKm,
       dentro_do_municipio: conferencia?.intersecta ?? null,
       municipio: conferencia?.nome ?? null,
+      ancorada: ancorada ? { movida: ancorada.movida, distancia_km: ancorada.distanciaKm } : null,
       bytes: corpo.length,
       diagnostico: d,
       avisos,
