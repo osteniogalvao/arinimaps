@@ -4,6 +4,7 @@ import { logAudit } from "@/lib/audit";
 import { telefoneWhatsapp } from "@/lib/meta";
 import { confirmarMensagemWhatsapp, dataWhatsapp } from "@/lib/confirmacao-whatsapp";
 import { receberOptIn } from "@/lib/retomada-cadastro";
+import { pararCampanhas } from "@/lib/atendimento-campanhas-servidor";
 import { notificar } from "@/lib/notificacoes";
 import { atenderPedidoConsulta, respostaConsultaWhatsapp } from "@/lib/rural/pedido-whatsapp";
 import { entradaAtendimento, menuDoAtendimentoAtivo } from "@/lib/atendimento";
@@ -48,6 +49,8 @@ export async function processarValorWhatsapp(v: ValorWhatsapp, canal: CanalWhats
     if(await confirmarMensagemWhatsapp(m.from,texto,recebida))continue;
     const remetente=v.contacts?.find(c=>c.wa_id===m.from)?.profile?.name ?? "";
     if(await receberOptIn(m.from,texto,m.id,remetente)) continue;
+    // "PARAR CAMPANHAS": sai dos disparos do atendimento (0182)
+    if (m.type === "text" && await pararCampanhas(m.from, texto, m.id, recebida).catch(() => false)) continue;
     // autosserviço: CONSULTAR CAR, MENU, BOI, COTAÇÃO e localização (atendimento estilo Dados Fazenda, 16/11)
     // número só de cotações: toda mensagem recebe cotação, sem conta
     const phoneId = canal.id;

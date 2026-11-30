@@ -1,19 +1,20 @@
 import Link from "next/link";
-import { BarChart3, BookOpen, Bot, Inbox, Settings, Users, Zap } from "lucide-react";
+import { BarChart3, BookOpen, Bot, Inbox, Megaphone, Settings, Users, Zap } from "lucide-react";
 
 /**
  * Abas do Atendimento, na ordem do menu do atendimento da Arini Negócios:
- * Conversas, Contatos, Macros, Agentes IA, Central de Ajuda, Relatórios e
- * Configurações. Relatórios só para quem faz triagem; Macros (editar),
+ * Conversas, Contatos, Campanhas, Macros, Agentes IA, Central de Ajuda,
+ * Relatórios e Configurações. Relatórios só para quem faz triagem; Macros (editar),
  * Agentes IA e Configurações só para a Diretoria.
  */
 export default function NavAtendimento({ atual, triagem, diretoria }: {
-  atual: "conversas" | "contatos" | "macros" | "agentes" | "ajuda" | "relatorios" | "configurar";
+  atual: "conversas" | "contatos" | "campanhas" | "macros" | "agentes" | "ajuda" | "relatorios" | "configurar";
   triagem: boolean; diretoria: boolean;
 }) {
   const itens = [
     { id: "conversas", href: "/admin/atendimento", rotulo: "Conversas", icone: Inbox, ok: true },
     { id: "contatos", href: "/admin/atendimento/contatos", rotulo: "Contatos", icone: Users, ok: true },
+    { id: "campanhas", href: "/admin/atendimento/campanhas", rotulo: "Campanhas", icone: Megaphone, ok: true },
     { id: "macros", href: "/admin/atendimento/macros", rotulo: "Macros", icone: Zap, ok: true },
     { id: "agentes", href: "/admin/atendimento/agentes-ia", rotulo: "Agentes IA", icone: Bot, ok: diretoria },
     { id: "ajuda", href: "/admin/atendimento/ajuda", rotulo: "Central de Ajuda", icone: BookOpen, ok: true },

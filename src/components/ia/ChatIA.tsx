@@ -16,6 +16,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { ArrowRight, Database, FileText, Home, LoaderCircle, Lock, SendHorizontal, SquarePen, X } from "lucide-react";
 import MarcaArini from "@/components/marca/MarcaArini";
 import ChatEquipe from "@/components/ia/ChatEquipe";
@@ -122,6 +123,31 @@ export default function ChatIA({ flutuante = false, equipe = false }: { flutuant
   }, []);
   useEffect(() => { fimRef.current?.scrollIntoView({ block: "end" }); }, [msgs, aberto]);
 
+  // Campanha "ao vivo" do chat do site (0182): depois de alguns segundos na
+  // página, um balão com a mensagem da equipe aparece sobre o botão da Ari.
+  // Fechado uma vez, não volta nesta aba do navegador.
+  const caminho = usePathname();
+  const [conviteDe, setConvite] = useState<{ id: string; mensagem: string; caminho: string | null } | null>(null);
+  // o balão vale só na página em que apareceu
+  const convite = conviteDe && conviteDe.caminho === caminho ? conviteDe : null;
+  const [saudacao, setSaudacao] = useState<string | null>(null);
+  useEffect(() => {
+    if (!flutuante || !equipe) return;
+    let vivo = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    fetch(`/api/atendimento/site/campanha?url=${encodeURIComponent(caminho ?? "/")}`).then((r) => r.json()).then((j) => {
+      const c = j?.campanha as { id: string; mensagem: string; segundos: number } | null;
+      if (!vivo || !c) return;
+      try { if (sessionStorage.getItem("arini:campanha-vista:" + c.id)) return; } catch { /* sem storage */ }
+      timer = setTimeout(() => { if (vivo) setConvite({ id: c.id, mensagem: c.mensagem, caminho }); }, c.segundos * 1000);
+    }).catch(() => {});
+    return () => { vivo = false; if (timer) clearTimeout(timer); };
+  }, [flutuante, equipe, caminho]);
+  function fecharConvite() {
+    if (convite) try { sessionStorage.setItem("arini:campanha-vista:" + convite.id, "1"); } catch { /* sem storage */ }
+    setConvite(null);
+  }
+
   useEffect(() => {
     if (!aberto || estado) return;
     fetch("/api/ia/estado").then((r) => r.json()).then(setEstado)
@@ -226,6 +252,17 @@ export default function ChatIA({ flutuante = false, equipe = false }: { flutuant
           nome fica sempre à mostra, com o radar da marca pulsando de leve.
           Auditoria mobile 18/11: no celular a pílula diz só "Ari" — a frase
           inteira tampava campos de busca e textos no pé das telas */}
+      {flutuante && !aberto && convite && (
+        <div role="status" className="fixed bottom-[4.25rem] right-3 z-50 w-[min(20rem,calc(100vw-1.5rem))] rounded-2xl border border-linha bg-superficie p-3.5 pr-9 text-sm text-texto shadow-[0_1px_2px_var(--sombra-botao),0_18px_40px_-20px_var(--sombra-popup)] sm:bottom-[5.5rem] sm:right-5">
+          <button type="button" onClick={fecharConvite} aria-label="Fechar" className="absolute right-2 top-2 grid size-7 place-items-center rounded-full text-texto-2 hover:bg-superficie-2 hover:text-texto">
+            <X className="size-4" />
+          </button>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ouro">Equipe ARINI</p>
+          <p className="mt-1 whitespace-pre-wrap leading-snug">{convite.mensagem}</p>
+          <button type="button" onClick={() => { setSaudacao(convite.mensagem); fecharConvite(); setModo("equipe"); abrir(); }}
+            className="btn-verde mt-2.5 px-3.5 py-1.5 text-xs">Responder</button>
+        </div>
+      )}
       {flutuante && !aberto && (
         <button type="button" onClick={abrir} aria-label="Pergunte à Ari, a assistente de IA da Arini"
           className="group fixed bottom-3 right-3 z-50 flex h-12 items-center gap-2 sm:gap-2.5 rounded-full pl-1.5 pr-3.5 sm:bottom-5 sm:right-5 sm:h-14 sm:pr-5 text-[#F2F2EC] shadow-[0_1px_2px_rgba(10,34,25,0.25),0_12px_24px_-14px_rgba(10,34,25,0.5)] ring-2 ring-[#D9BD6F]/70 transition hover:-translate-y-0.5 hover:ring-[#D9BD6F]"
@@ -276,7 +313,7 @@ export default function ChatIA({ flutuante = false, equipe = false }: { flutuant
             </div>
           )}
 
-          {equipe && modo === "equipe" ? <ChatEquipe /> : <>
+          {equipe && modo === "equipe" ? <ChatEquipe saudacao={saudacao} /> : <>
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 text-[0.92rem]">
             {!estado && (
               <p className="flex items-center gap-2 text-texto-2"><LoaderCircle className="size-4 animate-spin" /> Carregando…</p>
