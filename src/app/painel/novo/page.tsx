@@ -31,7 +31,7 @@ type Condicao = "autorizacao" | "exclusividade" | "parceiro";
 const ACEITA_DOC = ".pdf,.jpg,.jpeg,.png,.webp,.heic";
 const MAX_DOC = 25 * 1024 * 1024;
 
-type Docs = { matricula: File[]; edital: File[]; ccir_itr: File[]; autorizacao: File[]; outro: File[] };
+type Docs = { matricula: File[]; iptu: File[]; edital: File[]; ccir_itr: File[]; autorizacao: File[]; outro: File[] };
 type LoteDoLoteamento = {
   id: string; area_m2: number; quadra: string | null; numero: string | null;
   municipio: string | null; municipality_id: string | null; anuncio: string | null;
@@ -75,7 +75,7 @@ export default function NovoImovel() {
   const [semInteressados, setSemInteressados] = useState(false);
   const [anteriores, setAnteriores] = useState("");
   const [condicao, setCondicao] = useState<Condicao>("exclusividade");
-  const [docs, setDocs] = useState<Docs>({ matricula: [], edital: [], ccir_itr: [], autorizacao: [], outro: [] });
+  const [docs, setDocs] = useState<Docs>({ matricula: [], iptu: [], edital: [], ccir_itr: [], autorizacao: [], outro: [] });
   const [videos, setVideos] = useState<File[]>([]);
   const [selfie, setSelfie] = useState<File | null>(null);
   const [leilao, setLeilao] = useState(LEILAO_VAZIO);
@@ -277,11 +277,7 @@ export default function NovoImovel() {
       setErro("Envie o edital, a ordem judicial ou o contrato com o comitente.");
       return;
     }
-    // proprietário pode cadastrar sem a matrícula: a Arini puxa o espelho na análise (Carlos, 25/11/2026)
-    if (!ehEquipe && !emLeilao && ehParceiro && !docs.matricula.length) {
-      setErro("Envie a matrícula do imóvel (ou escritura/contrato registrado) — é o que comprova a propriedade.");
-      return;
-    }
+    // matrícula opcional para todos: a Arini puxa o espelho na análise (Carlos, 25 e 28/11/2026)
     if ((ehParceiro || ehEquipe) && !emLeilao && !docs.autorizacao.length) {
       setErro("Envie o Termo de Exclusividade assinado pelo proprietário.");
       return;
@@ -717,8 +713,8 @@ export default function NovoImovel() {
         subtitulo={<>Nenhum imóvel é publicado sem a Arini conferir estes documentos. Eles ficam em área privada:
           só você e a equipe da Arini veem. PDF ou foto, até 25 MB cada.</>}>
         {/* áudio do Carlos (25/11/2026): documento opcional para o proprietário, com incentivo a enviar */}
-        {!ehParceiro && !ehEquipe && !emLeilao && <p className="rounded-xl border border-ouro/40 bg-ouro/10 p-3 text-sm leading-relaxed text-texto">
-          <strong>Tem a matrícula ou o espelho em mãos? Envie agora: isso agiliza muito a análise e a publicação do seu imóvel.</strong>{" "}
+        {!ehEquipe && !emLeilao && <p className="rounded-xl border border-ouro/40 bg-ouro/10 p-3 text-sm leading-relaxed text-texto">
+          <strong>Tem a matrícula, a escritura ou o IPTU em mãos? Envie agora: isso agiliza muito a análise e a publicação do seu imóvel.</strong>{" "}
           Se o documento estiver com o contador, a família ou no escritório, pode seguir com o cadastro. Na análise, a equipe da Arini
           puxa o espelho da matrícula, confere e anexa, ou você envia depois.</p>}
         {/* número da matrícula (pedido do Carlos, 20/10/2026): a Matriz confere com o documento;
@@ -727,13 +723,13 @@ export default function NovoImovel() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className={label} htmlFor="matricula_numero">Número da matrícula</label>
-              <input required={ehParceiro} id="matricula_numero" className={input + realce("matricula_numero")} maxLength={120} placeholder="Ex.: 45413"
+              <input id="matricula_numero" className={input + realce("matricula_numero")} maxLength={120} placeholder="Ex.: 45413"
                 value={form.matricula_numero} onChange={(e) => setForm({ ...form, matricula_numero: e.target.value })} />
               <p className={ajuda}>Está no topo do documento da matrícula. Se houver mais de uma, separe por vírgula. Se não souber, deixe em branco.</p>
             </div>
             <div>
               <label className={label} htmlFor="matricula_cartorio">Cartório de registro</label>
-              <input required={ehParceiro} id="matricula_cartorio" className={input + realce("matricula_cartorio")} maxLength={200} placeholder="Ex.: Cartório de Registro de Imóveis de Iturama"
+              <input id="matricula_cartorio" className={input + realce("matricula_cartorio")} maxLength={200} placeholder="Ex.: Cartório de Registro de Imóveis de Iturama"
                 value={form.matricula_cartorio} onChange={(e) => setForm({ ...form, matricula_cartorio: e.target.value })} />
               <p className={ajuda}>Não aparece no site: só a Arini usa, para conferir e pedir o espelho.</p>
             </div>
@@ -741,7 +737,8 @@ export default function NovoImovel() {
         )}
         {([
           ...(emLeilao ? [["edital", "Edital ou ordem judicial", "Envie este documento ou o contrato com o comitente para autorizar o anúncio.", false] as const, ["autorizacao", "Contrato com o comitente", "Autorização para realizar o leilão extrajudicial deste imóvel.", false] as const] : []),
-          ["matricula", "Matrícula atualizada do imóvel", "Ou escritura, contrato de compra e venda registrado, formal de partilha.", ehParceiro && !emLeilao],
+          ["matricula", "Matrícula atualizada do imóvel (opcional)", "Ou escritura, contrato de compra e venda registrado, formal de partilha. Se não tiver agora, pode seguir: a Arini ajuda na análise.", false],
+          ["iptu", "Carnê ou certidão do IPTU (opcional)", "Ajuda a Arini a localizar o imóvel e completar o cadastro.", false],
           ...((ehParceiro || ehEquipe) && !emLeilao ? [["autorizacao", "Termo de Exclusividade assinado pelo proprietário", "Com prazo, preço e condições compatíveis com o anúncio.", true] as const] : []),
           ...(form.tipo === "rural" ? [["ccir_itr", "CCIR e/ou ITR", "Recomendado para imóvel rural — agiliza a análise.", false] as const] : []),
           ["outro", "Outros documentos", "Procuração, certidões, documento do cônjuge…", false],

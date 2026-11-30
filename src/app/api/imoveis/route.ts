@@ -67,7 +67,7 @@ export async function POST(request: Request) {
   const dados = JSON.parse(String(form.get("dados") ?? "{}"));
   const geometria = JSON.parse(String(form.get("geometria") ?? "null"));
   const fotos = form.getAll("fotos").filter((f): f is File => f instanceof File);
-  const TIPOS_DOC = ["matricula", "edital", "ccir_itr", "autorizacao", "outro"] as const;
+  const TIPOS_DOC = ["matricula", "iptu", "edital", "ccir_itr", "autorizacao", "outro"] as const;
   const docs = TIPOS_DOC.flatMap((tipo) =>
     form.getAll(`doc_${tipo}`).filter((f): f is File => f instanceof File && f.size > 0).map((arquivo) => ({ tipo, arquivo }))
   );
@@ -160,14 +160,9 @@ export async function POST(request: Request) {
     }
   }
 
-  // comprovação de propriedade: o proprietário pode enviar depois ou a equipe Arini anexa na
-  // análise (Carlos, 25/11/2026). O parceiro de rede continua enviando a matrícula com a autorização.
-  if (!equipe && modalidade === "venda" && partner_id && !docs.some((d) => d.tipo === "matricula")) {
-    return NextResponse.json(
-      { error: "Envie a matrícula do imóvel (ou escritura/contrato registrado) para comprovar a propriedade." },
-      { status: 400 }
-    );
-  }
+  // comprovação de propriedade: quem cadastra pode enviar depois (matrícula, escritura ou IPTU)
+  // e a equipe Arini anexa na análise (Carlos, 25 e 28/11/2026: "está muito burocrático").
+  // Nada é publicado antes da conferência da Arini.
   if ((partner_id || equipe) && modalidade === "venda" && !docs.some((d) => d.tipo === "autorizacao")) {
     return NextResponse.json(
       { error: "Envie o Termo de Exclusividade assinado pelo proprietário para esta venda." },
