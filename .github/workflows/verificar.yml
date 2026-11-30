@@ -57,6 +57,7 @@ jobs:
           node scripts/testa-relatorio-area.mjs
           node scripts/testa-limites-rotas.mjs
           node --test scripts/testa-chat-ponto-entradas.mjs
+          node --experimental-strip-types --test scripts/testa-campanhas-atendimento.mjs
 
       - name: Conferir recortes urbanos e calibração CAD
         env:
