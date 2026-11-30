@@ -20,7 +20,10 @@ type Camada = {
   transform?: Transform;
   ajustes?: AjusteLocal[];
   edicoes?: EdicaoGeometria[];
-  lotes?: { total: number | null; gerados_em: string | null; defasados: boolean } | null;
+  lotes?: {
+    total: number | null; gerados_em: string | null; defasados: boolean;
+    numeracao?: { sem_textos?: boolean; lotes?: number; com_numero?: number; com_quadra?: number; area_escrita?: number } | null;
+  } | null;
   offset: { leste_m: number; norte_m: number };
 };
 
@@ -169,6 +172,16 @@ export default function ListaCamadas() {
                         : `${fmt(c.lotes.total)} lotes clicáveis, gerados em ${new Date(c.lotes.gerados_em!).toLocaleDateString("pt-BR")}`}
                   </p>
                 )}
+                {/* áudio do Carlos (29/11, 20h05): à vista se quadra, lote e medida do DXF entraram nos lotes */}
+                {c.tipo === "vector" && c.lotes?.total != null && (() => {
+                  const n = c.lotes.numeracao;
+                  if (!n || n.sem_textos) return <p className="text-sm font-semibold text-alerta">
+                    Os lotes ainda não têm quadra, número e área do desenho. Use &quot;Ler quadra, lote e área do DXF&quot; com o arquivo desta planta.
+                  </p>;
+                  return <p className="text-sm text-texto-2 tabular-nums">
+                    Do DXF: {fmt(n.com_quadra ?? 0)} lotes com quadra, {fmt(n.com_numero ?? 0)} com número e {fmt(n.area_escrita ?? 0)} com a área escrita na planta (de {fmt(n.lotes ?? c.lotes.total)}).
+                  </p>;
+                })()}
                 {reencaixe?.id === c.id && <p className="text-sm font-semibold text-verde">{reencaixe.texto}</p>}
                 {textos?.id === c.id && <p className="text-sm font-semibold text-verde">{textos.texto}</p>}
               </div>

@@ -58,6 +58,7 @@ export async function GET(request: Request) {
       zona?: number | string;
       distrito?: string;
       bbox?: [number, number, number, number];
+      numeracao?: { sem_textos?: boolean; lotes?: number; com_numero?: number; com_quadra?: number; area_escrita?: number; em?: string };
     } | null;
     // bbox só vale se vier completo e finito — planta antiga não tem diagnóstico,
     // e nesse caso o mapa carrega como antes em vez de decidir por um retângulo
@@ -97,6 +98,8 @@ export async function GET(request: Request) {
       lotes: c.tipo === "vector" ? {
         total: c.lotes_total as number | null,
         gerados_em: c.lotes_gerados_em as string | null,
+        // quadra, número e área lidos do DXF na última geração (29/11/2026)
+        numeracao: equipe ? diag?.numeracao ?? null : null,
         defasados: c.lotes_total != null && c.lotes_assinatura !== [
           c.offset_leste_m ?? 0, c.offset_norte_m ?? 0, c.rotacao_graus ?? 0, c.escala ?? 1,
           [...((c.layers_ocultos ?? []) as string[])].sort().join("|"),

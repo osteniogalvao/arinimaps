@@ -58,7 +58,17 @@ test("SQL 0171: fn_atendimento_prazo bate com o cálculo da tela e cai no expedi
     // comercial sem linha: expediente geral 8h–18h com sábado
     assert.equal(await prazo("comercial", br("2026-11-24T17:50:00"), 30), br("2026-11-25T08:20:00").toISOString());
     // regra: conversa do Financeiro passou do prazo vira tarefa uma vez; canal do site no título
-    await db.query("insert into atendimento_conversas(codigo,nome,telefone,setor,status,ultima_entrada_em) values('AT-1','','site:abc','financeiro','aberta',now()-interval '2 days')");
+    // a entrada fica no expediente do Financeiro (seg–sex, 8h–16h) e já vencida
+    // agora: "2 dias atrás" caía no sábado quando o teste rodava domingo à
+    // noite ou segunda cedo, e o prazo ainda não tinha vencido (30/11/2026)
+    let entrada = Date.now() - 31 * 60_000;
+    const noExpediente = (t) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", weekday: "short", hour: "numeric", hourCycle: "h23" })
+        .formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+      return !["Sat", "Sun"].includes(p.weekday) && Number(p.hour) >= 8 && Number(p.hour) < 16;
+    };
+    while (!noExpediente(entrada)) entrada -= 60_000;
+    await db.query("insert into atendimento_conversas(codigo,nome,telefone,setor,status,ultima_entrada_em) values('AT-1','','site:abc','financeiro','aberta',$1)", [new Date(entrada)]);
     const n1 = (await db.query("select fn_atendimento_regras() n")).rows[0].n;
     const n2 = (await db.query("select fn_atendimento_regras() n")).rows[0].n;
     assert.equal(n1, 1); assert.equal(n2, 0);

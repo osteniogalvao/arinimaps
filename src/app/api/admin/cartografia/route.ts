@@ -164,6 +164,11 @@ export async function POST(request: Request) {
       await media.remove([path,publico]);
       return falha(502,"copia_publica_falhou","Não foi possível preparar a cópia pública. A planta anterior continua ativa.");
     }
+    // números de quadra/lote e áreas escritas: a fila os aplica ao gerar os
+    // lotes. Gravados ANTES de publicar: fn_publicar_dxf já põe a geração na
+    // fila, e numa planta pequena o serviço terminava antes de o arquivo de
+    // textos existir — os lotes saíam sem quadra e número (29/11/2026).
+    const erroTextos = convertido.textos.length ? await salvarTextosPlanta(admin, camada.id, convertido.textos) : null;
     const [x0, y0, x1, y1] = convertido.bbox;
     const {error} = await admin.rpc("fn_publicar_dxf",{
       ...(distrito ? { p_distrito: distrito } : {}),
@@ -208,8 +213,6 @@ export async function POST(request: Request) {
       });
     }
 
-    // números de quadra/lote e áreas escritas: a fila os aplica ao gerar os lotes
-    const erroTextos = convertido.textos.length ? await salvarTextosPlanta(admin, camada.id, convertido.textos) : null;
 
     await logAudit({
       user_id: a.userId, acao: "cartografia_dxf_publicada",
