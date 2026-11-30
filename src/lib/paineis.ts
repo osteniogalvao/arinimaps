@@ -60,10 +60,26 @@ export const MENU_CRM: ItemCrm[] = [
   { href: "/admin/crm-antigo", rotulo: "CRM antigo", setores: ["operacoes", "comercial"] },
 ];
 
-/** Telas que moram no CRM: somem do menu do Sistema completo. */
+/**
+ * Telas que moram no CRM: somem do menu do Sistema completo. Chat da equipe,
+ * ponto e notificações são de todos e ficam nos dois painéis.
+ */
 export const TELAS_CRM = new Set(
-  MENU_CRM.map((i) => i.href).filter((h) => !["/admin/chat", "/admin/ponto", "/admin/notificacoes", "/admin/atendimento"].includes(h))
+  MENU_CRM.map((i) => i.href).filter((h) => !["/admin/chat", "/admin/ponto", "/admin/notificacoes"].includes(h))
 );
+
+/**
+ * Áreas inteiras do CRM (pedido do Stenio, 30/11/2026: "tudo o que é de CRM
+ * de atendimento deve sair do sistema geral"): o Atendimento e todas as suas
+ * telas (Contatos, Macros, Agentes IA, Central de Ajuda, Relatórios e
+ * Configurações, inclusive o "Menu do WhatsApp e recepção").
+ */
+const AREAS_CRM = ["/admin/atendimento"];
+
+/** A tela é do CRM? Vale para o item do menu e para a página aberta. */
+export function ehTelaCrm(href: string): boolean {
+  return TELAS_CRM.has(href) || AREAS_CRM.some((a) => href === a || href.startsWith(a + "/"));
+}
 
 /** Menu do CRM de quem tem estes setores. */
 export function menuCrm(setores: SetorId[]): ItemCrm[] {

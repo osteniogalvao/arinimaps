@@ -29,7 +29,7 @@ import { SETORES, type ItemMenu, type Setor, type SetorId } from "@/lib/setores"
 import Avatar from "@/components/shell/Avatar";
 import { useNaoLidosSuporte } from "@/components/suporte/useNaoLidos";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { menuCrm, TELAS_CRM, type Painel } from "@/lib/paineis";
+import { ehTelaCrm, menuCrm, type Painel } from "@/lib/paineis";
 import { ArrowLeftRight, Archive } from "lucide-react";
 
 /**
@@ -209,11 +209,13 @@ export default function AdminShell({
   const ativo = (href: string) => (href === "/admin" ? caminho === "/admin" : caminho === href || caminho.startsWith(href + "/"));
 
   // o menu mostra só os setores do membro; a trava de verdade é no servidor
-  const noCrm = painel === "crm";
+  // numa tela do CRM (o Atendimento, por exemplo, aberto por um aviso) o menu
+  // é o do CRM, mesmo que a pessoa tenha escolhido o Sistema completo
+  const noCrm = painel === "crm" || ehTelaCrm(caminho);
   // Sistema completo: as telas do CRM saem do menu (moram no painel do CRM);
   // setor que fica sem nenhuma tela além do painel e da equipe some do menu
-  const semCrm = (itens: ItemMenu[]) => itens.filter((i) => !TELAS_CRM.has(i.href));
-  const telasSistema = (st: Setor) => telasDoSetor(st).filter((i) => !TELAS_CRM.has(i.href));
+  const semCrm = (itens: ItemMenu[]) => itens.filter((i) => !ehTelaCrm(i.href));
+  const telasSistema = (st: Setor) => telasDoSetor(st).filter((i) => !ehTelaCrm(i.href));
   const meusSetores = SETORES.filter((st) => setores.includes(st.id))
     .filter((st) => semCrm(st.itens).length > 0);
   const menuDoCrm: ItemMenu[] = [

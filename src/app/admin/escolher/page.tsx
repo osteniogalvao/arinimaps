@@ -36,7 +36,7 @@ export default async function EscolherPainel() {
       <p className="mt-2 text-texto-2">Você pode trocar a qualquer momento pelo botão “Trocar painel”, no alto do menu.</p>
       <div className="mt-8 grid gap-5 md:grid-cols-2">
         {cartao("crm", Handshake, "CRM Arini Brasil",
-          "Captação, imóveis, proprietários, leads, aprovações e financeiro do dia a dia.",
+          "Atendimento do WhatsApp, captação, imóveis, proprietários, leads, aprovações e financeiro do dia a dia.",
           "Menu no mesmo jeito do CRM da Arini Negócios, só com as telas do seu setor.")}
         {cartao("sistema", LayoutGrid, "Sistema completo",
           "Matriz, tarefas, cartografia, planos, marketing, suporte, segurança e configurações.",
