@@ -21,12 +21,15 @@ export default function RelevoNasAreas({
   id,
   areas,
   aoErro,
+  rampa = RAMPA_ALTITUDE,
 }: {
   mapa: MLMap;
   gerente: GerenciadorRelevo;
   id: RelevoId;
   areas: GeoJSON.Polygon[];
   aoErro: (id: RelevoId, aviso: string) => void;
+  /** cores da altitude; o Tour 3D estica a rampa entre a menor e a maior altitude da área */
+  rampa?: [number, string][];
 }) {
   // O pai muda a chave quando a lista de áreas desta camada muda.
   const [mascaras] = useState(areas);
@@ -80,7 +83,7 @@ export default function RelevoNasAreas({
       if (cancelado) return;
       const protocolo = "arini-recorte-" + ++proximoProtocolo;
       const worker = new Worker(new URL("./terrenoNasAreas.worker.ts", import.meta.url));
-      worker.postMessage({ areas: mascaras, rampa: RAMPA_ALTITUDE });
+      worker.postMessage({ areas: mascaras, rampa });
       let sequencia = 0;
       const retornos = new Map<number, (dados?: ArrayBuffer) => void>();
       worker.onmessage = ({ data }) => retornos.get(data.id)?.(data.bytes);
@@ -166,6 +169,6 @@ export default function RelevoNasAreas({
       }
       encerrarProtocolo?.();
     };
-  }, [mapa, gerente, id, mascaras, aoErro]);
+  }, [mapa, gerente, id, mascaras, aoErro, rampa]);
   return null;
 }

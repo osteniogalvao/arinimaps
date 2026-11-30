@@ -38,7 +38,9 @@ export type TourData = {
   camadas?: CamadasTour | null;
   /** plano com "Medir área e distância"; sem ele a régua aparece bloqueada (áudio do Carlos, 17/11, 22h14) */
   medir?: boolean;
-  consulta?: { voltar: string; limites: [number, number, number, number]; car?: string; raio?: number; caminho?: string };
+  consulta?: { voltar: string; limites: [number, number, number, number]; car?: string; raio?: number; caminho?: string;
+    /** link exclusivo (29/11/2026): quem recebe não tem a consulta; o botão leva ao site */
+    rotulo?: string };
   /** CAR do imóvel anunciado: o tour da ficha também mostra APP, reserva e o resto (áudio do Carlos, 18/11, 12h36) */
   car?: string | null;
 };
@@ -475,7 +477,7 @@ export default function Tour3D(dados: TourData) {
             </>}
             {mapaPronto && <MedicaoMapa mapa={mapaPronto} escuro liberado={dados.medir !== false} />}
             </div>
-            {dados.consulta && <a className="mt-2 block text-sm underline" href={voltarConsulta}>Voltar à consulta</a>}
+            {dados.consulta && <a className="mt-2 block text-sm underline" href={voltarConsulta}>{dados.consulta.rotulo ?? "Voltar à consulta"}</a>}
           </div>
           {mapaPronto && <CartaoNoPonto mapa={mapaPronto} oficiais={oficiaisNoPonto} relevo={relevoSempre} />}
 
@@ -488,7 +490,7 @@ export default function Tour3D(dados: TourData) {
               </button>
               <a href={voltarConsulta ?? `/imovel/${dados.codigo}`}
                 className="rounded-full bg-[#D80B0B] text-white font-semibold px-5 py-2.5 shadow-[0_0_0_5px_rgba(216,11,11,0.22)] hover:brightness-110">
-                {dados.consulta ? "Ver a consulta" : "Ver o imóvel"}
+                {dados.consulta ? dados.consulta.rotulo ?? "Ver a consulta" : "Ver o imóvel"}
               </a>
             </div>
           )}
@@ -497,7 +499,7 @@ export default function Tour3D(dados: TourData) {
               <div className="max-w-xs space-y-3">
                 <p className="text-sm">O 3D parou neste aparelho (falta de memória de vídeo). Feche outras abas e tente de novo.</p>
                 <button type="button" onClick={() => window.location.reload()} className="rounded-full bg-[#D9BD6F] px-5 py-2 text-sm font-bold text-[#124431]">Abrir de novo</button>
-                <a href={voltarConsulta ?? `/imovel/${dados.codigo}`} className="block text-sm underline">{dados.consulta ? "Voltar à consulta" : "Voltar ao imóvel"}</a>
+                <a href={voltarConsulta ?? `/imovel/${dados.codigo}`} className="block text-sm underline">{dados.consulta ? dados.consulta.rotulo ?? "Voltar à consulta" : "Voltar ao imóvel"}</a>
               </div>
             </div>
           )}

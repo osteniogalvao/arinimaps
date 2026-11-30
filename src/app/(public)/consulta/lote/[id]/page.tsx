@@ -58,7 +58,7 @@ export default async function ConsultaLote({ params, searchParams }: PageProps<"
   const pontoLote = pointOnFeature(lote.geometry).geometry.coordinates;
   const p = lote.properties;
   const abrir = (await searchParams).tour === "1";
-  const tour = await tourDaArea(consulta, { abrir, geometria: lote.geometry, caminho: "/consulta/lote/" + id, raio: raioM, titulo: p.numero ? "Lote " + p.numero : "Lote urbano", area: m2(p.area_m2) + " m²" });
+  const tour = await tourDaArea(consulta, { abrir, geometria: lote.geometry, caminho: "/consulta/lote/" + id, raio: raioM, titulo: p.numero ? "Lote " + p.numero : "Lote urbano", area: m2(p.area_m2) + " m²", alvo: "lote:" + id });
   if (abrir) return tour;
   const camadasTour = await camadasDaSessao(consulta);
 

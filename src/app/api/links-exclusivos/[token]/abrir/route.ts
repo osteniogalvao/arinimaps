@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { ehUuid } from "@/lib/solicitacoes-planos-servidor";
 import { ipDoPedido, limitar } from "@/lib/seguranca/limite";
-import { COOKIE_APARELHO, assinarPasse, cookiePasse } from "@/lib/links/exclusivo";
+import { COOKIE_APARELHO, alvoDaConsulta, assinarPasse, cookiePasse } from "@/lib/links/exclusivo";
 
 const MENSAGEM: Record<string, string> = {
   usado: "Este link é exclusivo e já foi aberto em outro aparelho. Peça um link novo a quem enviou.",
@@ -35,11 +35,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   const exp = new Date(r.expira_em).getTime();
   const passe = assinarPasse(r.codigo, token, exp);
   if (!passe) return NextResponse.json({ error: "Link exclusivo indisponível no servidor (falta o segredo)." }, { status: 503 });
-  const destino = r.destino === "ficha" ? `/imovel/${r.codigo}` : `/imovel/${r.codigo}/tour`;
+  // tour de uma área da consulta (CAR, lote, área desenhada): abre em /x/<token>/tour
+  const consulta = alvoDaConsulta(r.codigo);
+  const destino = consulta ? `/x/${token}/tour` : r.destino === "ficha" ? `/imovel/${r.codigo}` : `/imovel/${r.codigo}/tour`;
   const res = NextResponse.json({ destino });
   const seguro = new URL(req.url).protocol === "https:" || process.env.NODE_ENV === "production";
   const maxAge = Math.max(60, Math.floor((exp - Date.now()) / 1000));
   res.cookies.set(COOKIE_APARELHO, aparelho, { path: "/", httpOnly: true, sameSite: "lax", secure: seguro, maxAge: 365 * 86400 });
-  res.cookies.set(cookiePasse(r.codigo), passe, { path: "/imovel/" + r.codigo, httpOnly: true, sameSite: "lax", secure: seguro, maxAge });
+  res.cookies.set(cookiePasse(r.codigo), passe, { path: consulta ? `/x/${token}` : "/imovel/" + r.codigo, httpOnly: true, sameSite: "lax", secure: seguro, maxAge });
   return res;
 }
