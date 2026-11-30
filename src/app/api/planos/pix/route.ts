@@ -1,5 +1,5 @@
 import { ator } from "@/lib/authz";
-import { asaasBuscarCobranca, asaasConfigurado, asaasPixDaCobranca } from "@/lib/asaas";
+import { AsaasErro, asaasBuscarCobranca, asaasConfigurado, asaasLinhaDigitavel, asaasPixDaCobranca } from "@/lib/asaas";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { canalDoTitular } from "@/lib/confirmacao-whatsapp";
 import {
@@ -79,6 +79,12 @@ async function processar(req: Request, whatsapp: boolean) {
       Math.round(Number(cobranca.value) * 100) !== f.valor
     )
       return resposta({ error: "Esta fatura já foi paga ou precisa de conferência." }, 409);
+    if (!whatsapp && new URL(req.url).searchParams.get("forma") === "boleto") {
+      const b = await asaasLinhaDigitavel(f.pagamento);
+      if (!b?.identificationField || b.identificationField.length > 100)
+        return resposta({ error: "O Asaas não liberou o boleto desta fatura." }, 503);
+      return resposta({ linha: b.identificationField });
+    }
     const entrega = await entregaDoTitular(a.userId);
     const acao = whatsapp ? (await req.json().catch(() => ({ acao: "pix" })))?.acao : "pix";
     if (whatsapp && acao !== "pix" && acao !== "link")
@@ -151,9 +157,13 @@ async function processar(req: Request, whatsapp: boolean) {
         503,
       );
     return resposta({ ok: true });
-  } catch {
+  } catch (e) {
+    // 28/11/2026 (vídeo do Carlos): mostra o motivo dado pelo Asaas (ex.: conta sem chave Pix).
+    console.error("Pix/boleto da fatura " + id + ":", e instanceof Error ? e.message : e);
     return resposta(
-      { error: "Não foi possível consultar o Pix. A fatura também pode ser acessada pelo Asaas." },
+      { error: e instanceof AsaasErro && e.status >= 400 && e.status < 500 && e.status !== 401
+          ? "O Asaas recusou o Pix: " + e.mensagem
+          : "Não foi possível consultar o Pix agora." },
       503,
     );
   }

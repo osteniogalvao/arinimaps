@@ -2,7 +2,7 @@
 import AvisoPlanoAnual from "./AvisoPlanoAnual";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, MessageCircle, Minus, Plus } from "lucide-react";
 import {
@@ -90,6 +90,23 @@ export default function EscolherPlano({ personaId, perfil, autenticado, cadastro
   const [aceite, setAceite] = useState(false);
   const [aviso, setAviso] = useState("");
   const tentativa = useRef({ selecao: "", chave: "" });
+  // 28/11/2026 (vídeo do Carlos): "selecionei e não prosseguiu". Escolher o plano
+  // leva direto ao fechamento (valor, aceite e Pagar), depois que a tela redesenha.
+  const [rolar, setRolar] = useState(0);
+  useEffect(() => {
+    if (!rolar) return;
+    const t = window.setTimeout(() => document.getElementById("pagar")?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+    return () => window.clearTimeout(t);
+  }, [rolar]);
+  // Barra fixa embaixo enquanto o fechamento não está na tela.
+  const [fechamentoVisivel, setFechamentoVisivel] = useState(true);
+  useEffect(() => {
+    const alvo = document.getElementById("pagar");
+    if (!alvo || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(([e]) => setFechamentoVisivel(e.isIntersecting), { threshold: 0.2 });
+    obs.observe(alvo);
+    return () => obs.disconnect();
+  }, []);
   const complementos = COMPLEMENTOS_CATALOGO.filter((c) => planos.some((p) => c.planos.includes(p.id)) && c.id !== "drone");
   const adicionais = complementos.filter((c) => c.planos.includes(planoId) && qtd[c.id] > 0).map((c) => ({ id: c.id, quantidade: qtd[c.id] }));
   const selecao: SelecaoCatalogo = { planoId, ciclo, adicionais };
@@ -186,7 +203,7 @@ export default function EscolherPlano({ personaId, perfil, autenticado, cadastro
           return <article key={p.id} data-selecionado={p.id === planoId} className="vitrine-card gap-3"
             data-destaque={apresentacao?.destaque === p.id || undefined}
             onClick={(evento) => {
-              if (p.id !== planoId && !planoEmBreve(p) && !(evento.target as HTMLElement).closest("button,details,a")) escolher(p.id);
+              if (p.id !== planoId && !planoEmBreve(p) && !(evento.target as HTMLElement).closest("button,details,a")) { escolher(p.id); setRolar((n) => n + 1); }
             }}>
             {apresentacao?.destaque === p.id && <span className="vitrine-selo">Mais escolhido</span>}
             {cartao && <p className="vitrine-chamada">{cartao.chamada}</p>}
@@ -213,19 +230,18 @@ export default function EscolherPlano({ personaId, perfil, autenticado, cadastro
               : <button type="button" aria-pressed={p.id === planoId} aria-label={"Selecionar " + p.nome}
               onClick={() => {
                 escolher(p.id);
-                // 26/11/2026 (áudio do Carlos): selecionou, já desce para os
-                // complementos e o botão de pagar, sem procurar rolando
-                requestAnimationFrame(() => document.getElementById("configuracao")?.scrollIntoView({ behavior: "smooth", block: "start" }));
-              }} className="escolher">{p.id === planoId ? <><Check /> Selecionado</> : cartao?.botao ?? "Selecionar"}</button>}
+                // 26 e 28/11/2026 (Carlos): escolheu, já desce para o valor e o botão de pagar
+                setRolar((n) => n + 1);
+              }} className="escolher">{p.id === planoId ? <><Check /> Escolhido · continuar</> : cartao?.botao ?? "Escolher este plano"}</button>}
           </article>;
         })}
       </div>
-      <a href="#configuracao" className="vitrine-link">Configurar {plano.nome} e ver complementos <ArrowRight aria-hidden size={17} /></a>
+      <a href="#pagar" className="vitrine-link">Continuar com {plano.nome} <ArrowRight aria-hidden size={17} /></a>
     </fieldset>
 
     <fieldset disabled={enviando} id="configuracao" className="cartao min-w-0 scroll-mt-24 space-y-5 p-5 md:p-7">
       <legend className="sr-only">Configuração e complementos</legend>
-      <div><h3 className="lp-display text-2xl">Complementos do plano</h3><p className="mt-1 text-texto-2">Pacote selecionado · {plano.nome}</p></div>
+      <div><h3 className="lp-display text-2xl">Plano escolhido · {plano.nome}</h3><p className="mt-1 text-texto-2">Confira o valor e toque em pagar. Complementos são opcionais.</p></div>
       {plano.exigeProfissao && <label className="block max-w-lg text-sm font-semibold">Profissão do escritório
         <input className={CAMPO + " mt-1"} list="profissoes-arini" maxLength={150} placeholder="Escolha ou digite sua profissão" value={profissao}
           onChange={(e) => { setProfissao(e.target.value); setProtocolo(""); setErro(""); }} />
@@ -237,7 +253,9 @@ export default function EscolherPlano({ personaId, perfil, autenticado, cadastro
       {personaId === "proprietario" && <label className="block max-w-sm text-sm font-semibold">Área total em hectares (opcional)
         <input type="number" min="0.000001" step="any" className={CAMPO + " mt-1"} value={area}
           onChange={(e) => { setArea(e.target.value); setProtocolo(""); setErro(""); }} /></label>}
-      <div className="grid gap-3 md:grid-cols-2">
+      {complementos.length > 0 && <details className="rounded-xl border border-linha p-4" open={adicionais.length > 0 || undefined}>
+      <summary className="cursor-pointer font-semibold">Adicionar complementos (opcional)</summary>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
         {complementos.map((c) => {
           const disponivel = c.planos.includes(planoId);
           const requisito = c.requerComplementoPorPersona?.[personaId] ?? c.requerComplemento;
@@ -262,6 +280,7 @@ export default function EscolherPlano({ personaId, perfil, autenticado, cadastro
           </div>;
         })}
       </div>
+      </details>}
       {personaId === "produtor_rural" && <section><h4 className="font-semibold">Serviços sob orçamento</h4>
         <div className="mt-2 flex flex-wrap gap-3">{["Levantamento com drone", "Análise de agronomia de precisão"].map((nome) => {
           const numero = whatsapp.replace(/\D/g, "");
@@ -270,7 +289,8 @@ export default function EscolherPlano({ personaId, perfil, autenticado, cadastro
             className="lp-btn lp-btn-contorno max-w-full whitespace-normal! text-center leading-snug!"><MessageCircle className="shrink-0" />{nome}</a>;
         })}</div>
       </section>}
-      <div className="border-t border-linha pt-4" aria-live="polite">
+      <div id="pagar" className="scroll-mt-24 border-t border-linha pt-4" aria-live="polite">
+        <p className="text-sm font-semibold text-texto-2">Plano {plano.nome}</p>
         {cotacao && <><p className="font-semibold">{cotacao.sobOrcamento ? "Configuração sob orçamento" : ciclo === "anual" ? reais(cotacao.baseCicloCentavos) + " pelo plano anual" : reais(cotacao.primeiraMensalidadeCentavos!) + " no primeiro mês"}</p>
           {!cotacao.sobOrcamento && ciclo === "mensal" && cotacao.mensalRecorrenteCentavos !== cotacao.primeiraMensalidadeCentavos && <p>A partir do segundo mês, {reais(cotacao.mensalRecorrenteCentavos!)}/mês{cotacao.adicionaisMensaisCentavos>0 ? " com os complementos" : ""}.</p>}
           {!cotacao.sobOrcamento && ciclo === "anual" && cotacao.adicionaisMensaisCentavos > 0 && <p>Complementos de {reais(cotacao.adicionaisMensaisCentavos)}/mês. Total estimado em 12 meses de {reais(cotacao.totalCentavos!)}.</p>}</>}
@@ -289,6 +309,13 @@ export default function EscolherPlano({ personaId, perfil, autenticado, cadastro
         <div className="flex flex-wrap gap-3"><Link className="lp-btn lp-btn-verde" href={"/entrar?volta=" + volta}>{pagamentoDireto ? "Entrar para contratar" : "Entrar para solicitar"} <ArrowRight /></Link>
           <Link className="lp-btn lp-btn-contorno" href={(plano.alcance === "global" ? "/entrar?cadastro=1&papel=consulta&nicho=consulta" : cadastro) + "&volta=" + volta}>Criar conta</Link></div>}
     </fieldset>
+    {!fechamentoVisivel && !protocolo && !ativacao && <div className="fixed inset-x-0 bottom-0 z-40 border-t border-linha bg-superficie/95 px-4 py-3 shadow-lg backdrop-blur">
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+        <p className="min-w-0 text-sm"><span className="block truncate font-semibold">{plano.nome}</span>
+          {cotacao && !cotacao.sobOrcamento && <span className="text-texto-2">{ciclo === "anual" ? reais(cotacao.baseCicloCentavos) + " por ano" : reais(cotacao.primeiraMensalidadeCentavos!) + " no 1º mês"}</span>}</p>
+        <button type="button" className="lp-btn lp-btn-verde shrink-0" onClick={() => setRolar((n) => n + 1)}>Continuar <ArrowRight /></button>
+      </div>
+    </div>}
     {!apresentacao && <section aria-labelledby="comparar-pacotes">
       <h3 id="comparar-pacotes" className="lp-display mb-3 text-3xl">Compare os planos</h3>
       <div className="vitrine-comparativo" tabIndex={0} role="region" aria-label="Recursos por plano">

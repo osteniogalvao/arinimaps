@@ -66,7 +66,7 @@ export default function Contratacao({s,ativo,temPlano,trocas}:{s:OfertaAssinatur
         }}>Aceitar este valor e as condições de renovação</button>}</div>)}
    {s.faturas_cotadas.slice().sort((a,b)=>b.inicio.localeCompare(a.inicio)||b.componente.localeCompare(a.componente)).map(f=><div className="border-t pt-2" key={f.id}>
      <p>{f.componente==="troca"?"Diferença da troca de plano":f.componente==="plano"?"Plano":"Adicionais mensais"} · {data(f.inicio)} · {moeda(f.valor)} · {estados[f.status]}{f.operacao?.startsWith("estorn")&&" · Estorno solicitado"}</p>
-     {f.link&&!f.operacao&&["aberta","vencida"].includes(f.status)&&<a href={f.link} className="underline" rel="noreferrer" target="_blank">Abrir fatura no Asaas</a>}
+     {f.link&&!f.operacao&&["aberta","vencida"].includes(f.status)&&<a href={f.link} className="lp-btn lp-btn-verde my-2 inline-flex" rel="noreferrer" target="_blank">Pagar na página do Asaas (Pix, boleto ou cartão)</a>}
      {f.link && !f.operacao && ["aberta","vencida"].includes(f.status) && <Pix id={f.id} abrir={f.id===primeiraAberta}/>}
      {!f.operacao && ["nova","emitindo"].includes(f.status) && <p className="text-sm text-texto-2" role="status">Gerando o Pix no Asaas… o QR Code aparece aqui em instantes.</p>}
      {f.tentativa_cartao && !f.operacao && ["aberta","vencida"].includes(f.status) && <p>Tentativa de pagamento no cartão registrada. Consulte a situação na fatura do Asaas.</p>}

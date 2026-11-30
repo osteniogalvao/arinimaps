@@ -10,6 +10,20 @@ export default function Pix({ id, abrir = false }: { id: string; abrir?: boolean
     imagem: string;
     canal: "indisponivel" | "confirmar" | "livre" | "modelo" | "link";
   } | null>(null);
+  const [boleto, setBoleto] = useState("");
+  async function pegarBoleto() {
+    setOcupado(true);
+    try {
+      const r = await fetch("/api/planos/pix?forma=boleto&fatura=" + encodeURIComponent(id), { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) throw Error(j.error || "Boleto indisponível.");
+      setBoleto(j.linha);
+    } catch (e) {
+      setAviso((e instanceof Error ? e.message : "Falha de conexão.") + " Use o botão “Pagar na página do Asaas”.");
+    } finally {
+      setOcupado(false);
+    }
+  }
   const [ocupado, setOcupado] = useState(false),
     [aviso, setAviso] = useState("");
   async function consultar(envio = false) {
@@ -32,7 +46,7 @@ export default function Pix({ id, abrir = false }: { id: string; abrir?: boolean
         );
       else setPix(j);
     } catch (e) {
-      setAviso((e instanceof Error ? e.message : "Falha de conexão.") + " Você também pode pagar pelo link “Abrir fatura no Asaas”.");
+      setAviso((e instanceof Error ? e.message : "Falha de conexão.") + " Você pode pagar por boleto aqui embaixo ou na página do Asaas.");
     } finally {
       setOcupado(false);
     }
@@ -105,6 +119,20 @@ export default function Pix({ id, abrir = false }: { id: string; abrir?: boolean
       <p role="status" className="text-sm">
         {aviso}
       </p>
+      {/* 28/11/2026 (Carlos): sem cartão, o cliente precisa de outra saída além do Pix */}
+      {boleto ? (
+        <label className="block text-sm">
+          Linha digitável do boleto
+          <textarea readOnly className={CAMPO_COMPACTO + " mt-1 block w-full"} value={boleto} onFocus={(e) => e.target.select()} />
+          <button type="button" className="mt-1 underline" onClick={() => navigator.clipboard.writeText(boleto).then(() => setAviso("Linha do boleto copiada.")).catch(() => setAviso("Selecione a linha para copiar."))}>
+            Copiar linha do boleto
+          </button>
+        </label>
+      ) : (
+        <button type="button" disabled={ocupado} className="block underline" onClick={pegarBoleto}>
+          Pagar com boleto (linha digitável)
+        </button>
+      )}
     </div>
   );
 }

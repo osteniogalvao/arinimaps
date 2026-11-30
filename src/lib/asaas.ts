@@ -108,6 +108,11 @@ export async function asaasPixDaCobranca(id:string) {
   return chamar<{encodedImage:string;payload:string;expirationDate:string}>("/payments/"+encodeURIComponent(id)+"/pixQrCode");
 }
 
+/** Linha digitável do boleto da cobrança (28/11/2026: quem não tem cartão e o Pix falhou). */
+export async function asaasLinhaDigitavel(id: string) {
+  return chamar<{ identificationField: string; barCode: string }>("/payments/" + encodeURIComponent(id) + "/identificationField");
+}
+
 export async function asaasBuscarCobranca(id: string) {
   if (!asaasConfigurado()) return null;
   try {
