@@ -44,13 +44,13 @@ const GERAL: ItemMenu[] = [
   { href: "/admin/agenda-setores", rotulo: "Agenda compartilhada", icone: "◷" },
   { href: "/admin/tarefas", rotulo: "Tarefas", icone: "☑" },
   { href: "/admin/chat", rotulo: "Chat da equipe", icone: "✆" },
+  { href: "/admin/ponto", rotulo: "Bater ponto", icone: "◷" },
 ];
 
 /** Atalhos de uso menos frequente: ficam recolhidos em "Mais". */
 const GERAL_MAIS: ItemMenu[] = [
   { href: "/admin/eu", rotulo: "Meu painel", icone: "☺" },
   { href: "/admin/notificacoes", rotulo: "Notificações", icone: "◉" },
-  { href: "/admin/ponto", rotulo: "Meu ponto", icone: "◷" },
   { href: "/admin/crm", rotulo: "Todos os funis", icone: "⇉" },
   { href: "/admin/equipe", rotulo: "Equipe e funções", icone: "☺" },
 ];

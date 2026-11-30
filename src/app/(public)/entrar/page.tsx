@@ -55,6 +55,9 @@ export default function Entrar() {
   useEffect(() => {
     if (lerCarPendente()) mudarPapel("proprietario");
     const q = new URLSearchParams(window.location.search);
+    // link de acesso da equipe (28/11/2026): o e-mail já vem preenchido
+    const emailLink = q.get("email");
+    if (emailLink && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLink)) setForm((f) => ({ ...f, email: emailLink.slice(0, 200) }));
     // veio do "Cadastre-se" (home ou /planos): abre a criação de conta já no perfil escolhido
     if (q.get("cadastro")) {
       setModo("cadastro");

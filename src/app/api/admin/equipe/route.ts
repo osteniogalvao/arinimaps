@@ -7,6 +7,8 @@ import { validarSenha } from "@/lib/seguranca/senha";
 import { falta0161, limparCargo } from "@/lib/equipe";
 import { sendEmail } from "@/lib/notify";
 import { randomBytes } from "node:crypto";
+import { validarDocumento } from "@/lib/br/documentos";
+import { colunasCpf } from "@/lib/seguranca/cripto";
 
 /**
  * Funções e acessos por setor (migration 0161; áudios do Carlos, 23/11/2026
@@ -166,6 +168,12 @@ export async function POST(request: Request) {
         const fora = setores.filter((s) => !gere.includes(s));
         if (fora.length) throw new Erro(`Você não gere: ${fora.map((s) => setorPorId(s)?.nome).join(", ")}.`, 403);
         const cargo = limparCargo(b.cargo);
+        // 28/11/2026 (Carlos): o gestor já cadastra CPF e WhatsApp da pessoa junto com o acesso
+        const cpfBruto = String(b.cpf ?? "").trim();
+        const doc = cpfBruto ? validarDocumento(cpfBruto) : null;
+        if (doc && !doc.ok) throw new Erro(doc.erro);
+        const telefone = String(b.telefone ?? "").replace(/\D/g, "").slice(0, 15);
+        if (telefone && telefone.length < 10) throw new Erro("WhatsApp inválido: use DDD e número.");
 
         const { data, error } = await admin.auth.admin.createUser({
           email, password: senha, email_confirm: true, user_metadata: { nome, role: "analista_arini" },
@@ -184,12 +192,21 @@ export async function POST(request: Request) {
             throw new Erro("Não foi possível salvar o perfil. Tente de novo.", 500);
           }
         }
+        let aviso: string | undefined;
+        if ((doc && doc.ok) || telefone) {
+          const extra: Record<string, string | null> = { ...(doc && doc.ok ? colunasCpf(doc.valor) : {}), ...(telefone ? { telefone } : {}) };
+          const { error: eExtra } = await admin.from("profiles").update(extra).eq("user_id", data.user.id);
+          if (eExtra) aviso = /duplicate|unique/i.test(eExtra.message) ? "Acesso criado, mas esse CPF já está em outra conta: confira." : "Acesso criado, mas CPF/WhatsApp não foram salvos.";
+        }
         await logAudit({ user_id: a.userId, acao: "usuario_equipe_criado", entidade: "profiles", entidade_id: data.user.id,
           dados_depois: { email, role: "analista_arini", setores, cargo, por: diretoria ? "diretoria" : "gestor", convite: porLink } });
-        if (!porLink) return NextResponse.json({ ok: true, user_id: data.user.id });
+        if (!porLink) {
+          const site = process.env.NEXT_PUBLIC_SITE_URL || new URL(request.url).origin;
+          return NextResponse.json({ ok: true, user_id: data.user.id, aviso, entrar: `${site}/entrar?email=${encodeURIComponent(email)}` });
+        }
         const link = await linkDeAcesso(request, email);
         await enviarConvite(email, nome, setores, link);
-        return NextResponse.json({ ok: true, user_id: data.user.id, link });
+        return NextResponse.json({ ok: true, user_id: data.user.id, link, aviso });
       }
       // link novo de acesso para quem já está num setor que o ator gere
       case "link": {

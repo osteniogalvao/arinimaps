@@ -8,6 +8,8 @@ import { contar, Indicadores, Secao } from "@/components/admin/Painel";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
 import { lerEmLotes } from "@/lib/supabase/lotes";
 import MetricasSistema from "@/components/admin/MetricasSistema";
+import BaterPonto from "@/components/ponto/BaterPonto";
+import { diaSP, horaSP } from "@/lib/ponto";
 import { ArrowRight, Building2, CircleAlert, FileCheck2, TrendingUp, Users } from "lucide-react";
 
 /**
@@ -33,6 +35,11 @@ export default async function PainelCrm() {
   const mes = inicioMes.toISOString().slice(0, 10);
   const verMetricas = ["diretoria", "seguranca"].some((s) => user.setores.includes(s as never));
   const verFechamentos = ["financeiro", "comercial", "diretoria"].some((s) => user.setores.includes(s as never));
+
+  // Ponto no Dashboard (áudio do Carlos, 28/11/2026: "o ponto não tá aí"): bater o ponto sem procurar no menu
+  const desde = new Date(Date.now() - 36 * 3600_000).toISOString();
+  const pontoHoje = await admin.from("ponto_marcacoes").select("marcado_em").eq("user_id", user.id).gte("marcado_em", desde).order("marcado_em")
+    .then(({ data, error }) => error ? null : (data ?? []).filter((m) => diaSP(m.marcado_em) === diaSP(new Date())));
 
   const [imoveis, leads, analise, marketing, vencidas, porEtapa, vendas] = await Promise.all([
     contar("properties", (q) => q.eq("demonstracao", false).neq("status", "rascunho")),
@@ -66,6 +73,15 @@ export default async function PainelCrm() {
     <div className="space-y-10">
       <CabecalhoPagina eyebrow="CRM Arini Brasil" titulo="Dashboard"
         subtitulo={<>Olá, {(user.nome ?? "").split(" ")[0] || "equipe"}. Setor: <span className="text-ouro">{nomesSetores}</span></>} />
+
+      {pontoHoje && <section className="cartao flex flex-wrap items-center justify-between gap-4 p-5">
+        <div>
+          <p className="text-sm text-texto-2">Meu ponto hoje</p>
+          <p className="lp-display mt-1 text-xl text-texto">{pontoHoje.length ? pontoHoje.map((m) => horaSP(m.marcado_em)).join(" · ") : "Nenhuma marcação"}</p>
+          <Link href="/admin/ponto" className="mt-1 inline-block text-sm text-verde underline">Espelho do mês e ajustes</Link>
+        </div>
+        <BaterPonto userId={user.id} proxima={pontoHoje.length % 2 === 0 ? "entrada" : "saída"} />
+      </section>}
 
       <Indicadores itens={[
         { rotulo: "Imóveis", valor: imoveis, icone: Building2, href: pode("/admin/consulta-imoveis") },

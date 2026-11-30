@@ -52,7 +52,7 @@ export const MENU_CRM: ItemCrm[] = [
   { href: "/admin/financeiro/alugueis", rotulo: "Aluguéis", setores: ["financeiro", "diretoria"] },
   { href: "/admin/relatorios", rotulo: "Relatórios", setores: ["diretoria"] },
   { href: "/admin/chat", rotulo: "Chat", setores: [] },
-  { href: "/admin/ponto", rotulo: "Ponto", setores: [] },
+  { href: "/admin/ponto", rotulo: "Bater ponto", setores: [] },
   { href: "/admin/movimentacoes", rotulo: "Movimentações", setores: ["diretoria"] },
   { href: "/admin/notificacoes", rotulo: "Notificações", setores: [] },
   { href: "/admin/usuarios", rotulo: "Usuários", setores: ["diretoria"] },
