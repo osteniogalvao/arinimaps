@@ -272,7 +272,7 @@ export async function gerarLotes(payload, db) {
         perimetro_m = n.perimetro_m, lados = n.lados
       from _novos n where u.layer_id=$1 and u.geom && n.geom and st_equals(n.geom,u.geom)`, [cam.id]);
     const numeracao = await numerarPelosTextos(client, base, cam, matrizDe, circulos, colArea.tem);
-    if (numeracao) console.log(`[lotes] ${cam.nome}: textos do DXF ${JSON.stringify(numeracao)}`);
+    console.log(`[lotes] ${cam.nome}: textos do DXF ${JSON.stringify(numeracao)}`);
     // número de quadra posto à mão na calibração (migration 0174): reaplica a
     // partir da âncora no desenho original; a última âncora da quadra vence
     const { rows: [tabQuadras] } = await client.query("select to_regclass('public.cartografia_quadras_manuais') as tabela");
@@ -291,6 +291,12 @@ export async function gerarLotes(payload, db) {
     await client.query(
       "update cartography_layers set lotes_total = $2, lotes_gerados_em = now(), lotes_assinatura = $3 where id = $1",
       [cam.id, total, assinaturaDe(cam)]);
+    // o painel mostra quantos lotes ficaram com quadra, número e área do desenho
+    const { rows: [diag] } = await client.query(
+      "select 1 from information_schema.columns where table_schema='public' and table_name='cartography_layers' and column_name='diagnostico'");
+    if (diag) await client.query(
+      "update cartography_layers set diagnostico = coalesce(diagnostico, '{}'::jsonb) || jsonb_build_object('numeracao', $2::jsonb) where id = $1",
+      [cam.id, JSON.stringify({ ...numeracao, lotes: total, em: new Date().toISOString() })]);
     await client.query("commit");
     console.log(`[lotes] ${cam.nome}: ${linhas} linhas → ${total} lotes`);
 
@@ -316,12 +322,21 @@ export async function gerarLotes(payload, db) {
  * Sem o arquivo de textos (planta antiga), não mexe em nada.
  */
 export async function numerarPelosTextos(client, base, cam, matrizDe, circulos, temColArea) {
-  const r = await fetch(`${base}/storage/v1/object/public/media/cartografia/textos/${cam.id}.json`, { signal: AbortSignal.timeout(60_000) })
-    .catch(() => null);
-  if (!r?.ok) return null;
+  // Áudio do Carlos (29/11/2026, 20h05): quadra, lote e medida "não sobem".
+  // O endereço público passa pela CDN do Supabase, que guarda a resposta por
+  // até 1 h: o arquivo regravado por "Ler quadra, lote e área do DXF" (ou o
+  // 404 de antes dele existir) voltava velho. Com a chave do servidor a leitura
+  // vai direto ao armazenamento, sem cache.
+  const caminho = `cartografia/textos/${cam.id}.json`;
+  const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const r = await fetch(chave ? `${base}/storage/v1/object/media/${caminho}` : `${base}/storage/v1/object/public/media/${caminho}?v=${Date.now()}`, {
+    signal: AbortSignal.timeout(60_000), cache: "no-store",
+    ...(chave ? { headers: { Authorization: `Bearer ${chave}`, apikey: chave } } : {}),
+  }).catch(() => null);
+  if (!r?.ok) return { sem_textos: true };
   const arq = await r.json().catch(() => null);
   const textos = Array.isArray(arq?.textos) ? arq.textos : [];
-  if (!textos.length) return null;
+  if (!textos.length) return { sem_textos: true };
 
   // texto e círculo seguem a parte ajustada em que caem, como as linhas
   const calibrar = ([lng, lat]) => {
