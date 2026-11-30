@@ -28,7 +28,8 @@ function codigoDoNavegador() {
   }
 }
 
-export default function ChatEquipe() {
+/** saudacao: mensagem da campanha "ao vivo" que trouxe o visitante (0182). */
+export default function ChatEquipe({ saudacao = null }: { saudacao?: string | null } = {}) {
   const [codigo, setCodigo] = useState<string | null>(null);
   const [nome, setNome] = useState("");
   const [texto, setTexto] = useState("");
@@ -91,6 +92,9 @@ export default function ChatEquipe() {
           <div>
             <p className="lp-display text-2xl text-verde">Fale com a equipe da ARINI</p>
             <p className="mt-1 leading-relaxed text-texto-2">Escreva sua mensagem. Uma pessoa da equipe responde por aqui, no horário de atendimento.</p>
+            {saudacao && (
+              <div className="mt-3 max-w-[92%] whitespace-pre-wrap rounded-2xl rounded-bl-md border border-linha bg-superficie-2 px-4 py-2.5 text-texto-3">{saudacao}</div>
+            )}
           </div>
         )}
         {msgs.map((m) => (
