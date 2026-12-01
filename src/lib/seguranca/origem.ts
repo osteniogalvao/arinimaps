@@ -27,6 +27,7 @@ const ISENTAS = [
   "/api/interno/avisos-territoriais",
   "/api/interno/assinaturas",
   "/api/interno/publicar", // worker, com SAUDE_TOKEN
+  "/api/integracao/negocios", // CRM da Arini Negócios, com INTEGRACAO_NEGOCIOS_TOKEN
 ];
 
 function hostDe(url: string | null | undefined) {
