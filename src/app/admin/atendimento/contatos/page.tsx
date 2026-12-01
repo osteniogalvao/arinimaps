@@ -1,23 +1,15 @@
 import Link from "next/link";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { lerEmLotes } from "@/lib/supabase/lotes";
 import { acessoAtendimento } from "@/lib/atendimento-acesso";
-import { podeVer, type Conversa } from "@/lib/atendimento";
 import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, STATUS_LABEL } from "@/lib/atendimento-rotulos";
+import { CANAIS, filtroContatos, lerContatos } from "@/lib/atendimento-contatos";
 import NavAtendimento from "@/components/atendimento/NavAtendimento";
+import DesbloquearContato from "@/components/atendimento/DesbloquearContato";
 import { CAMPO_COMPACTO, TABELA, TABELA_CAIXA, TBODY, TD, TH, THEAD, TR } from "@/components/admin/estilos";
 
 export const metadata = { title: "Contatos do atendimento" };
 
 const FUSO = "America/Sao_Paulo";
-const CANAIS = ["WhatsApp", "Instagram", "Messenger", "Telegram", "Chat do site"];
-const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-
-type Contato = {
-  telefone: string; nome: string | null; perfil_tipo: string | null; etiquetas: string[];
-  ultima: Conversa; conversas: number; abertas: number;
-};
-
 /**
  * Contatos do atendimento (porte do CRM da Arini Negócios): uma linha por
  * pessoa que já falou com a empresa, juntando as conversas pelo telefone (ou
@@ -27,30 +19,16 @@ type Contato = {
 export default async function ContatosAtendimento({ searchParams }: PageProps<"/admin/atendimento/contatos">) {
   const { a, papel, triagem, diretoria } = await acessoAtendimento();
   const sp = await searchParams;
-  const busca = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
-  const canal = typeof sp.canal === "string" && CANAIS.includes(sp.canal) ? sp.canal : "";
-  const perfil = typeof sp.perfil === "string" && sp.perfil in PERFIL_LABEL ? sp.perfil : "";
-
-  const { data, error } = await lerEmLotes<Conversa>((de, ate) => supabaseAdmin().from("atendimento_conversas")
-    .select("id, codigo, telefone, nome, perfil_tipo, setor, responsavel, status, etiquetas, ultima_mensagem_em, ultimo_texto")
-    .order("ultima_mensagem_em", { ascending: false }).order("id").range(de, ate) as never, { maximo: 20_000 });
-
-  const porContato = new Map<string, Contato>();
-  for (const c of data) {
-    if (!podeVer(a, papel, c)) continue;
-    const x = porContato.get(c.telefone);
-    if (!x) porContato.set(c.telefone, { telefone: c.telefone, nome: c.nome, perfil_tipo: c.perfil_tipo, etiquetas: [...(c.etiquetas ?? [])], ultima: c, conversas: 1, abertas: c.status !== "resolvida" ? 1 : 0 });
-    else {
-      x.conversas++; if (c.status !== "resolvida") x.abertas++;
-      x.nome ??= c.nome; x.perfil_tipo ??= c.perfil_tipo;
-      for (const e of c.etiquetas ?? []) if (!x.etiquetas.includes(e)) x.etiquetas.push(e);
-    }
-  }
-  const termo = semAcento(busca), digitos = busca.replace(/\D/g, "");
-  const contatos = [...porContato.values()].filter((c) =>
-    (!busca || semAcento(c.nome ?? "").includes(termo) || (digitos.length >= 4 && c.telefone.includes(digitos)) || c.etiquetas.some((e) => semAcento(e).includes(termo)))
-    && (!canal || canalDoContatoRotulo(c.telefone) === canal)
-    && (!perfil || c.perfil_tipo === perfil));
+  const filtro = filtroContatos(sp);
+  const { busca, canal, perfil } = filtro;
+  const verBloqueados = sp.ver === "bloqueados" && triagem;
+  const [{ contatos, error }, bloqueadosR] = await Promise.all([
+    verBloqueados ? Promise.resolve({ contatos: [], error: null }) : lerContatos(a, papel, filtro),
+    triagem ? supabaseAdmin().from("atendimento_bloqueados").select("telefone, nome, motivo, bloqueado_por, created_at").order("created_at", { ascending: false }).limit(500)
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  const bloqueados = bloqueadosR.error ? null : bloqueadosR.data ?? [];
+  const exportar = "/admin/atendimento/contatos/exportar?" + new URLSearchParams(Object.entries(filtro).filter(([, v]) => v) as [string, string][]).toString();
   const mostrados = contatos.slice(0, 300);
 
   return (
@@ -60,6 +38,37 @@ export default async function ContatosAtendimento({ searchParams }: PageProps<"/
         <p className="text-sm text-texto-2">{contatos.length.toLocaleString("pt-BR")} contato(s){contatos.length > mostrados.length ? `, mostrando ${mostrados.length}` : ""}</p>
       </div>
       <NavAtendimento atual="contatos" triagem={triagem} diretoria={diretoria} />
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Link href="?" aria-current={!verBloqueados ? "page" : undefined}
+          className={"rounded-full border px-4 py-1.5 " + (!verBloqueados ? "border-verde bg-verde/12 font-semibold" : "border-linha text-texto-2")}>Todos os contatos</Link>
+        {triagem && (
+          <Link href="?ver=bloqueados" aria-current={verBloqueados ? "page" : undefined}
+            className={"rounded-full border px-4 py-1.5 " + (verBloqueados ? "border-verde bg-verde/12 font-semibold" : "border-linha text-texto-2")}>
+            Bloqueados{bloqueados?.length ? ` (${bloqueados.length})` : ""}
+          </Link>
+        )}
+        {!verBloqueados && <a href={exportar} className="btn-contorno ml-auto px-4 py-1.5">Exportar CSV</a>}
+      </div>
+
+      {verBloqueados ? (
+        <div className={TABELA_CAIXA}>
+          {bloqueados === null && <p className="p-4 text-sm text-ouro" role="alert">Falta rodar a migration 0185 no Supabase.</p>}
+          <table className={TABELA}>
+            <thead className={THEAD}><tr><th className={TH}>Contato</th><th className={TH}>Motivo</th><th className={TH}>Desde</th><th className={TH} /></tr></thead>
+            <tbody className={TBODY}>
+              {(bloqueados ?? []).map((b) => (
+                <tr key={b.telefone} className={TR}>
+                  <td className={TD}><span className="block font-medium">{b.nome || contatoRotulo(b.telefone)}</span><span className="text-xs text-texto-2">{canalDoContatoRotulo(b.telefone)} · {b.telefone}</span></td>
+                  <td className={TD + " text-sm text-texto-2"}>{b.motivo ?? "—"}</td>
+                  <td className={TD + " text-sm"}>{new Date(b.created_at).toLocaleDateString("pt-BR", { timeZone: FUSO })}</td>
+                  <td className={TD + " text-right"}><DesbloquearContato telefone={b.telefone} /></td>
+                </tr>
+              ))}
+              {bloqueados && !bloqueados.length && <tr><td colSpan={4} className="px-4 py-10 text-center text-texto-2">Nenhum contato bloqueado. Para bloquear, abra a conversa e use o painel do contato.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      ) : (<>
 
       <form className="cartao flex flex-wrap items-end gap-3 p-4 text-sm">
         <label className="min-w-56 flex-1 text-xs text-texto-2">Buscar
@@ -120,6 +129,7 @@ export default async function ContatosAtendimento({ searchParams }: PageProps<"/
           </tbody>
         </table>
       </div>
+      </>)}
     </div>
   );
 }

@@ -1,18 +1,10 @@
 import Link from "next/link";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
-import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, STATUS_LABEL } from "@/lib/atendimento-rotulos";
 import ConversaAtendimento from "@/components/atendimento/ConversaAtendimento";
+import ListaConversas from "@/components/atendimento/ListaConversas";
 import NavAtendimento from "@/components/atendimento/NavAtendimento";
+import MeuPerfilAtendimento from "@/components/atendimento/MeuPerfilAtendimento";
 import type { Conversa } from "@/lib/atendimento";
-
-const FUSO = "America/Sao_Paulo";
-const quando = (iso: string) => {
-  const d = new Date(iso);
-  const hoje = new Date().toLocaleDateString("pt-BR", { timeZone: FUSO }) === d.toLocaleDateString("pt-BR", { timeZone: FUSO });
-  return d.toLocaleString("pt-BR", hoje ? { timeZone: FUSO, timeStyle: "short" } : { timeZone: FUSO, day: "2-digit", month: "2-digit" });
-};
-/** Igual a naAutomatica (lib/atendimento), sem trazer o servidor para cá. */
-const naAutomatica = (c: Conversa) => !c.setor && !c.responsavel && (!!c.ari_ativa_em || (!!c.menu_enviado_em && !c.menu_respondido_em));
 
 export type Caixa = { id: string; rotulo: string; total?: number; naoLidas?: number };
 
@@ -21,20 +13,31 @@ export type Caixa = { id: string; rotulo: string; total?: number; naoLidas?: num
  * (estilo Chatwoot): caixas à esquerda, lista de conversas no meio e a
  * conversa aberta à direita, tudo num só cartão.
  */
-export default function InboxAtendimento({ papel, triagem, diretoria, caixas, caixa, busca, conversas, nomes, aberta }: {
+export type Filtros = { situacao: string; prioridade: string; etiqueta: string; naoLidas: boolean; ordem: string };
+
+export default function InboxAtendimento({ papel, triagem, diretoria, caixas, caixa, busca, filtros, etiquetas, conversas, nomes, aberta, perfil }: {
   papel: string; triagem: boolean; diretoria: boolean; caixas: Caixa[]; caixa: string; busca: string;
-  conversas: Conversa[]; nomes: Record<string, string>; aberta: string | null;
+  filtros: Filtros; etiquetas: string[]; conversas: Conversa[]; nomes: Record<string, string>; aberta: string | null;
+  /** undefined = migration 0185 ainda não rodada */
+  perfil: { disponibilidade: string; assinatura: string | null; assinar: boolean } | null | undefined;
 }) {
-  const nomeDe = new Map(Object.entries(nomes));
-  const link = (extra: Record<string, string>) => "?" + new URLSearchParams({ caixa, ...(busca ? { q: busca } : {}), ...extra }).toString();
+  // o link da conversa e o "voltar" guardam a caixa, a busca e os filtros
+  const base: Record<string, string> = Object.fromEntries(Object.entries({
+    caixa, q: busca, situacao: filtros.situacao, prioridade: filtros.prioridade, etiqueta: filtros.etiqueta,
+    nao_lidas: filtros.naoLidas ? "1" : "", ordem: filtros.ordem === "recentes" ? "" : filtros.ordem,
+  }).filter(([, v]) => v));
+  const link = (extra: Record<string, string>) => "?" + new URLSearchParams({ ...base, ...extra }).toString();
   const caixaAtual = caixas.find((c) => c.id === caixa);
-  const letra = (n: string) => (n.trim()[0] ?? "?").toUpperCase();
+  const filtrando = !!(filtros.situacao || filtros.prioridade || filtros.etiqueta || filtros.naoLidas || filtros.ordem !== "recentes");
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <h1 className="lp-display text-2xl text-texto">Atendimento</h1>
-        <p className="text-sm text-texto-2">Você atua como <strong className="text-texto">{papel === "administrador" ? "administrador" : papel === "recepcao" ? "recepção" : "atendente"}</strong></p>
+        <div className="flex items-center gap-3">
+          <p className="text-sm text-texto-2">Você atua como <strong className="text-texto">{papel === "administrador" ? "administrador" : papel === "recepcao" ? "recepção" : "atendente"}</strong></p>
+          <MeuPerfilAtendimento atual={perfil} />
+        </div>
       </div>
       <NavAtendimento atual="conversas" triagem={triagem} diretoria={diretoria} />
       <div className="cartao grid min-h-[78vh] overflow-hidden !p-0 lg:grid-cols-[210px_320px_minmax(0,1fr)]">
@@ -61,41 +64,39 @@ export default function InboxAtendimento({ papel, triagem, diretoria, caixas, ca
               <span className="truncate">{caixaAtual?.rotulo ?? "Conversas"}</span>
               <span className="rounded-full bg-superficie-2 px-2 text-xs tabular-nums text-texto-2">{conversas.length}</span>
             </p>
-            <form className="flex gap-2">
+            <form className="space-y-2">
               <input type="hidden" name="caixa" value={caixa} />
-              <input name="q" defaultValue={busca} placeholder="Buscar por nome, telefone ou código…" className={CAMPO_COMPACTO + " flex-1"} aria-label="Buscar conversa" />
+              <input name="q" defaultValue={busca} placeholder="Buscar por nome, telefone ou código…" className={CAMPO_COMPACTO + " w-full"} aria-label="Buscar conversa" />
+              <details open={filtrando} className="text-xs">
+                <summary className="cursor-pointer font-semibold text-texto-2">Filtros e ordenar{filtrando ? " (ativos)" : ""}</summary>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {caixa !== "resolvidas" && (
+                    <select name="situacao" defaultValue={filtros.situacao} aria-label="Situação" className={CAMPO_COMPACTO}>
+                      <option value="">Toda situação</option><option value="aberta">Abertas</option><option value="pendente">Aguardando cliente</option>
+                    </select>
+                  )}
+                  <select name="prioridade" defaultValue={filtros.prioridade} aria-label="Prioridade" className={CAMPO_COMPACTO}>
+                    <option value="">Toda prioridade</option><option value="urgente">Urgente</option><option value="alta">Alta</option>
+                    <option value="normal">Normal</option><option value="baixa">Baixa</option>
+                  </select>
+                  <select name="etiqueta" defaultValue={filtros.etiqueta} aria-label="Etiqueta" className={CAMPO_COMPACTO}>
+                    <option value="">Toda etiqueta</option>
+                    {etiquetas.map((e) => <option key={e} value={e}>{e}</option>)}
+                  </select>
+                  <select name="ordem" defaultValue={filtros.ordem} aria-label="Ordenar" className={CAMPO_COMPACTO}>
+                    <option value="recentes">Mais recentes</option><option value="antigas">Mais antigas</option>
+                    <option value="prioridade">Prioridade</option><option value="nao_lidas">Não lidas primeiro</option>
+                  </select>
+                  <label className="col-span-2 flex items-center gap-1.5 text-texto-2">
+                    <input type="checkbox" name="nao_lidas" value="1" defaultChecked={filtros.naoLidas} /> Só com mensagem não lida
+                  </label>
+                  <button type="submit" className="rounded-md bg-verde px-2 py-1 font-semibold text-white">Aplicar</button>
+                  {filtrando && <Link href={"?" + new URLSearchParams({ caixa }).toString()} className="self-center text-center text-texto-2 underline">Limpar</Link>}
+                </div>
+              </details>
             </form>
           </div>
-          <ul className="max-h-[70vh] flex-1 divide-y divide-linha overflow-y-auto">
-            {conversas.map((c) => {
-              const nome = c.nome || contatoRotulo(c.telefone);
-              return (
-                <li key={c.id}>
-                  <Link href={link({ conversa: c.id })}
-                    className={"flex gap-3 px-3 py-3 transition-colors " + (c.id === aberta ? "bg-verde/12" : "hover:bg-superficie-2")}>
-                    <span className="relative grid size-10 shrink-0 place-items-center rounded-full bg-verde/15 font-semibold text-verde">
-                      {letra(nome)}
-                      {!!c.nao_lidas && <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-ouro px-1 text-[10px] font-bold text-fundo">{c.nao_lidas}</span>}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className={"truncate text-sm " + (c.nao_lidas ? "font-bold text-texto" : "font-semibold text-texto")}>{nome}</span>
-                        <span className="shrink-0 text-[11px] text-texto-2">{quando(c.ultima_mensagem_em)}</span>
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-texto-2">{c.ultimo_texto}</span>
-                      <span className="mt-1 flex flex-wrap gap-1 text-[10px] text-texto-2">
-                        <span className={"rounded px-1.5 font-semibold " + (c.status === "pendente" ? "bg-ouro/15 text-ouro" : "bg-verde/12 text-verde")}>{c.status === "pendente" ? STATUS_LABEL.pendente : naAutomatica(c) ? (c.ari_ativa_em ? "Com a Ari" : "No menu") : nomeSetor(c.setor)}</span>
-                        <span>{canalDoContatoRotulo(c.telefone)}</span>
-                        {c.responsavel && <span className="ml-auto truncate">{nomeDe.get(c.responsavel) ?? "Responsável"}</span>}
-                        {!c.responsavel && c.perfil_tipo && <span className="ml-auto">{PERFIL_LABEL[c.perfil_tipo] ?? c.perfil_tipo}</span>}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-            {!conversas.length && <li className="px-4 py-10 text-center text-sm text-texto-2">Nenhuma conversa nesta caixa.</li>}
-          </ul>
+          <ListaConversas conversas={conversas} nomes={nomes} aberta={aberta} link={base} />
         </aside>
 
         {/* conversa */}
