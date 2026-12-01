@@ -185,3 +185,37 @@ Imagens antes/depois em ARINI (projeto) `arini/encaixe-ruas-2026-11-26/`.
 
 - **Numerar quadra** (migration 0174): na calibração, digite o número e clique dentro da quadra; os lotes encostados até a rua recebem o número (`fn_numerar_quadra`). A âncora fica no desenho original (`cartografia_quadras_manuais`) e `worker/jobs/gerarLotes.mjs` reaplica quando gera os lotes de novo. Teste: `scripts/testa-quadras-manuais-sql.mjs` (precisa de PostGIS; o Postgres do CI não tem, então lá ele pula).
 - **Limpar com a Ari** passa a esconder também as linhas paralelas do arruamento (guia, meio-fio, calçada, sarjeta, eixo, canteiro), pedido do Carlos de "deixar só o essencial". Continua reversível pelas caixas da aba Camadas do CAD.
+
+## Quebra-cabeça por bairro e divisão em partes (30/11/2026)
+
+Áudios do Carlos (19h16, 19h35 e 20h03): em cidade grande (Iturama) a planta
+inteira é difícil de montar. Ele quer desmontar a planta "em quebra-cabeça por
+bairro", do jeito que o arquivo traz, e ir montando peça por peça; em cidade
+pequena, quase toda centro, "dividir em N partes" sem cortar quadra; e a peça
+em edição com outra cor, para não se perder no amarelo quando afasta o mapa.
+
+- Botão **Quebra-cabeça** na barra da calibração abre a lista de peças. Clicar
+  numa peça leva o mapa até ela e a deixa pronta para mover. O contador mostra
+  quantas já foram montadas (movidas, giradas, encaixadas ou reunidas).
+- **Separar por bairro (do DXF)**: o operador escolhe o mesmo DXF da planta;
+  `POST /api/admin/cartografia/[id]/bairros` lê o arquivo e devolve o contorno
+  de cada bloco inserido UMA vez no model space (no DXF de Iturama cada
+  loteamento é um bloco: JB II, Central Park 1 a V, Riviera, Monaco...). Blocos
+  de quadra com a mesma sigla ("06 BS", "2-A BS") viram uma peça "Quadras BS".
+  Ficam de fora os blocos anônimos (`*U..`, `A$C..`), os com menos de 150
+  linhas e os com menos de 80 m (brinquedo de praça, coqueiro). Nada é gravado
+  na rota: as peças entram na tela e são salvas como qualquer peça.
+- **Dividir em N partes**: só o que ainda não é peça, com as camadas ligadas e
+  sem rua/cota/texto/paisagismo. Linhas que se tocam formam "ilhas" (quadras);
+  cada ilha vai inteira para uma região (k-médias). Ilha grande demais (o
+  centro desenhado todo ligado) é repartida pelas próprias linhas. Linha com
+  mais de 600 m (moldura, quadriculado) fica com a planta inteira.
+- O contorno das peças sai de uma grade em metros (`src/lib/geo/quebraCabeca.ts`):
+  a divisa entre bairros passa no meio da rua e as peças não se sobrepõem; as
+  peças que já existiam são respeitadas (a nova contorna a antiga).
+- Cores: peça em edição em **ciano** (linhas e contorno), peça já montada em
+  **verde**, peça que falta no dourado de antes.
+- Medido nos DXF reais: Iturama 18 bairros + centro em 10 partes, 0
+  sobreposições, 39 de 234 mil linhas fora de peça; União em 4 partes sem
+  sobra; Limeira sem bairros em bloco (usa a divisão).
+- Teste: `node scripts/testa-quebra-cabeca.mjs`.
