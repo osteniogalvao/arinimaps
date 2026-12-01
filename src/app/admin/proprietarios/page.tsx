@@ -6,7 +6,8 @@ import { TABELA, TABELA_CAIXA, TBODY, TH, THEAD, TR } from "@/components/admin/e
 import BuscaLista, { termoBusca } from "@/components/admin/BuscaLista";
 import Resumo from "@/components/admin/Resumo";
 import LinhaLink from "@/components/admin/LinhaLink";
-import { UsersRound } from "lucide-react";
+import Link from "next/link";
+import { Plus, UsersRound } from "lucide-react";
 
 export const metadata = { title: "Proprietários" };
 
@@ -52,7 +53,8 @@ export default async function Proprietarios({ searchParams }: PageProps<"/admin/
   return (
     <div className="space-y-6">
       <CabecalhoPagina eyebrow="Operações" titulo="Proprietários"
-        subtitulo="Donos de imóveis cadastrados, com contato, situação do cadastro e imóveis. Clique na linha para abrir a ficha." />
+        subtitulo="Donos de imóveis que anunciam pelo site, com contato, situação do cadastro e imóveis. Clique na linha para abrir a ficha."
+        acoes={<Link href="/admin/registros/proprietarios-equipe" className="btn-ouro inline-flex items-center gap-2 px-5 py-2.5 text-sm"><Plus className="size-4" /> Cadastrados pela equipe</Link>} />
       <Resumo itens={[
         { rotulo: "Total", valor: count ?? lista.length },
         { rotulo: "Liberados", valor: ativos ?? 0, tom: "verde" },

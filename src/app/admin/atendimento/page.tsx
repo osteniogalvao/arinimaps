@@ -3,7 +3,7 @@ import { ator, temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
 import {
-  falta0156, naAutomatica, nomeSetor, papelAtendimento, podeVer, SETORES_ATENDIMENTO, type Conversa,
+  estaAdiada, falta0156, naAutomatica, nomeSetor, papelAtendimento, podeVer, SETORES_ATENDIMENTO, type Conversa,
 } from "@/lib/atendimento";
 import InboxAtendimento from "@/components/atendimento/InboxAtendimento";
 
@@ -26,7 +26,7 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
 
   // contagem das caixas (conversas em aberto que a pessoa enxerga)
   const { data: abertas, error } = await admin.from("atendimento_conversas")
-    .select("setor, responsavel, nao_lidas, status, menu_enviado_em, menu_respondido_em, ari_ativa_em").neq("status", "resolvida").limit(5000);
+    .select("setor, responsavel, nao_lidas, status, menu_enviado_em, menu_respondido_em, ari_ativa_em, adiada_ate, adiada_em, ultima_entrada_em").neq("status", "resolvida").limit(5000);
   if (error) {
     return (
       <div className="space-y-4">
@@ -37,7 +37,9 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
       </div>
     );
   }
-  const visiveis = (abertas ?? []).filter((c) => podeVer(a, papel, c));
+  const todasVisiveis = (abertas ?? []).filter((c) => podeVer(a, papel, c));
+  const visiveis = todasVisiveis.filter((c) => !estaAdiada(c));
+  const adiadas = todasVisiveis.filter((c) => estaAdiada(c));
   const conta = (f: (c: (typeof visiveis)[number]) => boolean) => {
     const l = visiveis.filter(f);
     return { total: l.length, naoLidas: l.reduce((s, c) => s + (c.nao_lidas ? 1 : 0), 0) };
@@ -49,12 +51,13 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
     ...meusSetores.map((s) => ({ id: "setor:" + s, rotulo: nomeSetor(s), ...conta((c) => c.setor === s) })),
     ...(triagem ? [{ id: "automatico", rotulo: "Automático (menu e Ari)", ...conta((c) => naAutomatica(c)) }] : []),
     ...(triagem ? [{ id: "todas", rotulo: "Todas em aberto", ...conta(() => true) }] : []),
+    ...(adiadas.length ? [{ id: "adiadas", rotulo: "Adiadas", total: adiadas.length }] : []),
     { id: "resolvidas", rotulo: "Resolvidas" },
   ];
   const padrao = triagem && conta((c) => !c.setor && !naAutomatica(c)).total ? "central"
     : conta((c) => c.responsavel === a.userId).total ? "minhas"
     : meusSetores[0] ? "setor:" + meusSetores[0] : "minhas";
-  const caixa = typeof q.caixa === "string" && caixas.some((c) => c.id === q.caixa) ? q.caixa : padrao;
+  const caixa = typeof q.caixa === "string" && (caixas.some((c) => c.id === q.caixa) || q.caixa === "adiadas") ? q.caixa : padrao;
   const busca = typeof q.q === "string" ? q.q.trim().slice(0, 60) : "";
 
   let consulta = admin.from("atendimento_conversas").select("*");
@@ -70,7 +73,8 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
   }
   const { data: lista } = await consulta.order("ultima_mensagem_em", { ascending: false }).limit(150);
   const conversas = ((lista ?? []) as Conversa[]).filter((c) => podeVer(a, papel, c))
-    .filter((c) => caixa === "central" ? !naAutomatica(c) : caixa === "automatico" ? naAutomatica(c) : true);
+    .filter((c) => caixa === "central" ? !naAutomatica(c) : caixa === "automatico" ? naAutomatica(c) : true)
+    .filter((c) => caixa === "resolvidas" ? true : caixa === "adiadas" ? estaAdiada(c) : !estaAdiada(c));
   const ids = [...new Set(conversas.map((c) => c.responsavel).filter(Boolean))] as string[];
   const { data: pessoas } = ids.length ? await admin.from("profiles").select("user_id, nome").in("user_id", ids) : { data: [] };
   const nomeDe = new Map((pessoas ?? []).map((p) => [p.user_id as string, (p.nome as string) || "Sem nome"]));

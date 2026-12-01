@@ -35,6 +35,8 @@ export type Conversa = {
   created_at: string;
   // 0170: Ari no WhatsApp (ausentes antes da migration)
   ari_ativa_em?: string | null; ari_dia?: string | null; ari_respostas_dia?: number | null; ari_ultimo_imovel?: string | null;
+  // 0184: adiar conversa
+  adiada_ate?: string | null; adiada_em?: string | null;
 };
 
 export type PapelAtendimento = "administrador" | "recepcao" | "atendente";
@@ -65,6 +67,16 @@ export function podeVer(a: Ator, papel: PapelAtendimento, c: Pick<Conversa, "set
 export function naAutomatica(c: Pick<Conversa, "setor" | "responsavel" | "menu_enviado_em" | "menu_respondido_em"> & { ari_ativa_em?: string | null }) {
   if (c.setor || c.responsavel) return false;
   return !!c.ari_ativa_em || (!!c.menu_enviado_em && !c.menu_respondido_em);
+}
+
+/**
+ * Conversa adiada (0184, "adiar" do CRM da Arini Negócios): some das filas até
+ * a data, ou até o cliente mandar mensagem nova depois do adiamento.
+ */
+export function estaAdiada(c: { adiada_ate?: string | null; adiada_em?: string | null; ultima_entrada_em?: string | null; status?: string }, agora = Date.now()) {
+  if (!c.adiada_ate || c.status === "resolvida") return false;
+  if (new Date(c.adiada_ate).getTime() <= agora) return false;
+  return !c.ultima_entrada_em || !c.adiada_em || new Date(c.ultima_entrada_em).getTime() <= new Date(c.adiada_em).getTime();
 }
 
 /** Pode tirar da caixa central (triar) e devolver para ela. */
