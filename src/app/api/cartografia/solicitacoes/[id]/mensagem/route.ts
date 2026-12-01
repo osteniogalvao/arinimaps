@@ -9,6 +9,7 @@ import {
   STATUS_CANCELAVEIS, STATUS_SOLICITACAO_LABEL, type ArquivoSolicitacao, type StatusSolicitacao,
 } from "@/lib/cartografia/solicitacoes";
 import { lerArquivos, subirArquivos } from "@/lib/cartografia/servidor";
+import { urlDoSite } from "@/lib/compartilhar";
 
 /**
  * O solicitante fala na própria solicitação: manda mensagem, anexa o que a
@@ -107,7 +108,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/cartografia
   });
   ariniEmail().then((para) => sendEmail(
     para, `Solicitação ${req.protocolo}: mensagem do solicitante`,
-    `${texto}\n\nAbrir: ${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/admin/cartografia/solicitacoes/${id}`
+    `${texto}\n\nAbrir: ${urlDoSite()}/admin/cartografia/solicitacoes/${id}`
   )).catch(() => undefined);
 
   return NextResponse.json({ ok: true, status: novoStatus, arquivos_falharam: falharam });

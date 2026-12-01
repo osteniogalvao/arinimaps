@@ -4,6 +4,7 @@ import { logAudit } from "@/lib/audit";
 import { ator, temSetor } from "@/lib/authz";
 import { sendEmail } from "@/lib/notify";
 import { marcarVisto, usuarioOnline } from "@/lib/suporte";
+import { urlDoSite } from "@/lib/compartilhar";
 
 const STATUS = ["aberto", "em_atendimento", "aguardando_cliente", "resolvido"];
 const PRIORIDADES = ["baixa", "normal", "alta"];
@@ -45,7 +46,7 @@ export async function PATCH(request: Request) {
           ticket.email,
           `Resposta ao chamado ${ticket.codigo} — ARINI`,
           `${corpo}\n\n—\nChamado ${ticket.codigo}: ${ticket.assunto}\n` +
-          `Para continuar a conversa, responda em ${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/suporte`
+          `Para continuar a conversa, responda em ${urlDoSite()}/suporte`
         );
       }).catch(() => undefined);
     }

@@ -9,6 +9,7 @@ import { CODIGO, TABELA, TABELA_CAIXA, TBODY, TD, TH, THEAD, TR } from "@/compon
 
 import { LEAD_ORIGEM_LABEL as ORIGEM } from "@/lib/funil";
 import { lerEmLotes } from "@/lib/supabase/lotes";
+import { urlDoSite } from "@/lib/compartilhar";
 
 /** linhas na tabela de material; os indicadores contam todos */
 const MAX_TABELA = 100;
@@ -22,7 +23,7 @@ export default async function PainelMarketing() {
   const admin = supabaseAdmin();
   const ha30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const ha90 = new Date(Date.now() - 90 * 86_400_000).toISOString();
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "";
+  const site = urlDoSite();
 
   // em lotes: o PostgREST corta cada pedido em 1000 linhas sem avisar, e aqui
   // tudo vira contagem (origem, campanha, interessados por imóvel)

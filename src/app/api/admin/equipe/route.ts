@@ -9,6 +9,7 @@ import { sendEmail } from "@/lib/notify";
 import { randomBytes } from "node:crypto";
 import { validarDocumento } from "@/lib/br/documentos";
 import { colunasCpf } from "@/lib/seguranca/cripto";
+import { urlDoSite } from "@/lib/compartilhar";
 
 /**
  * Funções e acessos por setor (migration 0161; áudios do Carlos, 23/11/2026
@@ -70,7 +71,7 @@ async function linkDeAcesso(request: Request, email: string) {
   const { data, error } = await supabaseAdmin().auth.admin.generateLink({ type: "recovery", email });
   const token = data?.properties?.hashed_token;
   if (error || !token) throw new Erro("Não foi possível gerar o link de acesso. Tente de novo.", 503);
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? new URL(request.url).origin;
+  const site = urlDoSite();
   return `${site}/redefinir-senha?token_hash=${token}`;
 }
 
@@ -201,7 +202,7 @@ export async function POST(request: Request) {
         await logAudit({ user_id: a.userId, acao: "usuario_equipe_criado", entidade: "profiles", entidade_id: data.user.id,
           dados_depois: { email, role: "analista_arini", setores, cargo, por: diretoria ? "diretoria" : "gestor", convite: porLink } });
         if (!porLink) {
-          const site = process.env.NEXT_PUBLIC_SITE_URL || new URL(request.url).origin;
+          const site = urlDoSite();
           return NextResponse.json({ ok: true, user_id: data.user.id, aviso, entrar: `${site}/entrar?email=${encodeURIComponent(email)}` });
         }
         const link = await linkDeAcesso(request, email);

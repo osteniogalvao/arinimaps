@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/notify";
 import { ipDoPedido, limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { registrarEvento } from "@/lib/seguranca/eventos";
+import { urlDoSite } from "@/lib/compartilhar";
 
 /**
  * Pedido de recuperação de senha.
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
     return respostaLimite(!porIp.permitido ? porIp : porEmail, "recuperação de senha");
   }
 
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? new URL(request.url).origin;
+  const site = urlDoSite();
   const destino = `${site}/redefinir-senha`;
 
   if (process.env.RESEND_API_KEY) {

@@ -10,9 +10,18 @@
 export const OG_IMAGEM_PADRAO = "/img/hero-fazenda.jpg";
 export const OG_NOME_SITE = "ARINI";
 
-/** Endereço público do site (base dos links compartilhados e das imagens OG). */
+/**
+ * Endereço público do site (base dos links compartilhados, das imagens OG e dos
+ * links que vão por WhatsApp e e-mail).
+ *
+ * Revisão de 01/12/2026: em produção o NEXT_PUBLIC_SITE_URL não chegou ao
+ * build (o sitemap e o robots saíam com "http://localhost:3000" e os avisos
+ * saíam com link "/admin/..." sem domínio). SITE_URL é lido na hora (o worker
+ * já usa esse nome) e, sem nenhum dos dois, vale o domínio oficial.
+ */
 export function urlDoSite() {
-  return (process.env.NEXT_PUBLIC_SITE_URL || "https://arinibrasil.com.br").replace(/\/+$/, "");
+  const doAmbiente = typeof process === "undefined" ? "" : (process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "");
+  return (doAmbiente || "https://arinibrasil.com.br").replace(/\/+$/, "");
 }
 
 /**

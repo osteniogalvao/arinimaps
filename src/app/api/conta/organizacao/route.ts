@@ -8,6 +8,7 @@ import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { acessoDe } from "@/lib/planos-servidor";
 import { emailValido } from "@/lib/organizacoes";
 import { aceitarConvite, organizacaoDoUsuario } from "@/lib/organizacoes-servidor";
+import { urlDoSite } from "@/lib/compartilhar";
 
 /**
  * A organização vista por quem é dela (5.9).
@@ -88,7 +89,7 @@ export async function POST(request: Request) {
       .select("id").single();
     if (error) return falha(500, "erro_banco", "Não foi possível registrar o convite.", { motivo: error.message });
 
-    const site = process.env.NEXT_PUBLIC_SITE_URL ?? "";
+    const site = urlDoSite();
     sendEmail(email, `Convite para ${org.nome} na ARINI`,
       `${user.nome || "Um administrador"} convidou você para fazer parte de ${org.nome} na ARINI.\n\n` +
       `Se já tem conta com este e-mail, entre em ${site}/entrar — o convite é aceito no login (ou em ${site}/conta).\n` +

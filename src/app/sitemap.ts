@@ -2,13 +2,14 @@ import type { MetadataRoute } from "next";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { catalogoCotacoes } from "@/lib/mercado/cotacoes";
 import { urlSerie } from "@/lib/mercado/pracas";
+import { urlDoSite } from "@/lib/compartilhar";
 
 // Gerado a cada requisição (não no build): imóveis novos entram no sitemap
 // sem redeploy, e o build não depende das envs do Supabase.
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const base = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const base = urlDoSite();
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
     return [{ url: base, changeFrequency: "hourly", priority: 1 }];
   }

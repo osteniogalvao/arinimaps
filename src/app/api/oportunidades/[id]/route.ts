@@ -7,6 +7,7 @@ import { sendEmail, ariniEmail } from "@/lib/notify";
 import { avisarPropostaAoProprietario, avisarVisitaAoProprietario } from "@/lib/acompanhamento/servidor";
 import { concluirTarefaDoEvento, marcarPrimeiroAtendimento } from "@/lib/central";
 import { relatorioParaProprietario, resumoRelatorio, validarRelatorio } from "@/lib/visitas";
+import { urlDoSite } from "@/lib/compartilhar";
 
 async function contexto(id: string) {
   const a = await ator();
@@ -114,7 +115,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/oportunida
       if (pa) {
         const { data: u } = await admin.auth.admin.getUserById(pa.profile_id);
         await sendEmail(u?.user?.email, "Nova oportunidade encaminhada — ARINI",
-          `A Arini encaminhou uma oportunidade para você. Acesse o painel: ${process.env.NEXT_PUBLIC_SITE_URL}/painel/oportunidades`);
+          `A Arini encaminhou uma oportunidade para você. Acesse o painel: ${urlDoSite()}/painel/oportunidades`);
       }
     }
     return NextResponse.json({ ok: true });

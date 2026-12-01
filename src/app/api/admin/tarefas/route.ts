@@ -5,6 +5,7 @@ import { ator, temSetor } from "@/lib/authz";
 import { SETOR_IDS, setorPorId, setoresDe, type SetorId } from "@/lib/setores";
 import { eventoTarefa, prazoAceite } from "@/lib/central";
 import { emailDoProfile, sendEmail } from "@/lib/notify";
+import { urlDoSite } from "@/lib/compartilhar";
 
 const STATUS = ["aberta", "andamento", "aguardando", "bloqueada", "concluida", "cancelada"];
 const PRIORIDADES = ["baixa", "normal", "alta"];
@@ -218,6 +219,6 @@ export async function PATCH(request: Request) {
 async function avisarResponsavel(userId: string, titulo: string, taskId: string) {
   const email = await emailDoProfile(userId);
   await sendEmail(email, `Tarefa para você: ${titulo}`,
-    `Você é o responsável pela tarefa "${titulo}" na Central Arini.\n\n${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/admin/tarefas/${taskId}`);
+    `Você é o responsável pela tarefa "${titulo}" na Central Arini.\n\n${urlDoSite()}/admin/tarefas/${taskId}`);
 }
 

@@ -8,6 +8,7 @@ import { casarDemandas } from "@/lib/demandas";
 import { setoresDe } from "@/lib/setores";
 import { mfaPendente } from "@/lib/authz";
 import { CAMPOS_REVISAO, CAMPOS_REVISAO_CARACTERISTICAS, CAMPO_REVISAO_LABEL, valorRevisao } from "@/lib/imovel/revisao";
+import { urlDoSite } from "@/lib/compartilhar";
 
 async function emailDoAnunciante(propertyId: string): Promise<string | null> {
   const admin = supabaseAdmin();
@@ -154,9 +155,9 @@ export async function POST(request: Request) {
     // avisa o anunciante nas decisões que mudam a vida dele
     const mensagens: Record<string, string> = {
       aprovado: "Seu imóvel foi APROVADO pela Arini e será publicado em breve.",
-      publicado: `Seu imóvel está PUBLICADO no mapa: ${process.env.NEXT_PUBLIC_SITE_URL}/imovel/${antes.codigo}`,
-      correcao: `A Arini pediu correções no seu imóvel: ${motivo ?? "veja o painel"}. Acesse ${process.env.NEXT_PUBLIC_SITE_URL}/painel`,
-      complementar: `A Arini pediu informações complementares: ${motivo ?? "veja o painel"}. Acesse ${process.env.NEXT_PUBLIC_SITE_URL}/painel`,
+      publicado: `Seu imóvel está PUBLICADO no mapa: ${urlDoSite()}/imovel/${antes.codigo}`,
+      correcao: `A Arini pediu correções no seu imóvel: ${motivo ?? "veja o painel"}. Acesse ${urlDoSite()}/painel`,
+      complementar: `A Arini pediu informações complementares: ${motivo ?? "veja o painel"}. Acesse ${urlDoSite()}/painel`,
       reprovado: `Seu imóvel não foi aprovado. Motivo: ${motivo ?? "entre em contato com a Arini"}.`,
     };
     if (mensagens[acao]) {
@@ -235,7 +236,7 @@ export async function POST(request: Request) {
       .map((c) => `${CAMPO_REVISAO_LABEL[c as keyof typeof CAMPO_REVISAO_LABEL] ?? c}: ${valorRevisao(c, dados[c])}`)
       .join("\n");
     const texto = acao === "aprovar"
-      ? `Sua alteração foi aplicada ao anúncio ${prop.codigo} (${prop.titulo}).\n\n${resumo}\n\nVeja: ${process.env.NEXT_PUBLIC_SITE_URL}/imovel/${prop.codigo}`
+      ? `Sua alteração foi aplicada ao anúncio ${prop.codigo} (${prop.titulo}).\n\n${resumo}\n\nVeja: ${urlDoSite()}/imovel/${prop.codigo}`
       : `A Arini não aplicou a alteração proposta no anúncio ${prop.codigo}. Motivo: ${motivo || "entre em contato com a Arini"}.\n\nO anúncio continua publicado como estava.`;
     emailDoAnunciante(prop.id).then((to) =>
       sendEmail(to, `ARINI — alteração do anúncio ${prop.codigo}`, texto)

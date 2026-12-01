@@ -8,6 +8,7 @@ import { consentimentoDaConta } from "@/lib/privacidade/consentimento";
 import { distribuirLead } from "@/lib/central";
 import { cookies } from "next/headers";
 import { ehUuid } from "@/lib/solicitacoes-planos-servidor";
+import { urlDoSite } from "@/lib/compartilhar";
 
 // Formulário público "Tenho interesse" → lead + oportunidade + auditoria + e-mail à Arini.
 export async function POST(request: Request) {
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
           from: "ARINI <leads@arinibrasil.com.br>",
           to: [process.env.ARINI_NOTIFY_EMAIL],
           subject: `Novo lead ${opp.codigo} — ${property.titulo}`,
-          text: `Novo interesse no imóvel ${property.codigo} (${property.titulo}).\n\nNome: ${nome}\nTelefone: ${telefone || "-"}\nE-mail: ${email || "-"}\nMensagem: ${mensagem || "-"}\n\nAbra o painel: ${process.env.NEXT_PUBLIC_SITE_URL}/admin/leads`,
+          text: `Novo interesse no imóvel ${property.codigo} (${property.titulo}).\n\nNome: ${nome}\nTelefone: ${telefone || "-"}\nE-mail: ${email || "-"}\nMensagem: ${mensagem || "-"}\n\nAbra o painel: ${urlDoSite()}/admin/leads`,
         }),
       });
     } catch (e) {
