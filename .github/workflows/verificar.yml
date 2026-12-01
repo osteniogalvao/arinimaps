@@ -56,6 +56,8 @@ jobs:
           node scripts/testa-consulta-rural-recorte.mjs
           node scripts/testa-relatorio-area.mjs
           node scripts/testa-limites-rotas.mjs
+          node scripts/testa-quebra-cabeca.mjs
+          node scripts/testa-dxf-casos.mjs
           node --test scripts/testa-chat-ponto-entradas.mjs
           node --experimental-strip-types --test scripts/testa-campanhas-atendimento.mjs
 

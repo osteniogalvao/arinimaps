@@ -33,7 +33,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BoxSelect, Spline, Wand2, ChevronDown, ChevronUp, Crosshair, Eraser, Hand, Hash, Maximize2, Minimize2, MousePointer2, Move, PenLine, Pencil, RotateCcw, Save, Scissors, Trash2, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BoxSelect, Spline, Wand2, ChevronDown, ChevronUp, Crosshair, Eraser, Hand, Hash, Maximize2, Minimize2, MousePointer2, Move, Puzzle, PenLine, Pencil, RotateCcw, Save, Scissors, Trash2, Undo2, X } from "lucide-react";
 import type { Map as MLMap, GeoJSONSource, MapMouseEvent } from "maplibre-gl";
 import { carregarMaplibre } from "@/lib/map/maplibre";
 import { sugerirParesVisuais } from "@/lib/geo/pontosVisuais";
@@ -46,7 +46,8 @@ import {
   aneisParte, centroParte, matrizParte, mesmaPeca, reunirPecas, separarPecas, partesSobrepostas, pertenceParte, recortarFora, aplicarEdicoesGeoJSON, pontoNaArea, centroFeature,
   type Transform, type ParDeControle, type AjusteLocal, type EdicaoGeometria,
 } from "@/lib/geo/deslocar";
-import { enviarJson, type ErroApi } from "@/lib/api/enviar";
+import { enviarArquivo, enviarJson, type ErroApi } from "@/lib/api/enviar";
+import { dividirEmPartes, pecasParaAjustes, type PecaGerada } from "@/lib/geo/quebraCabeca";
 import { AvisoErro } from "@/components/ui/Aviso";
 import { detectarBlocosCad, normalizarCad, termosDescricaoCad } from "@/lib/geo/blocosCad";
 
@@ -82,6 +83,10 @@ const CHAVE_AUTOSALVAR = "arini:calibrar:autosalvar";
 const LARGURA = { linha: [13, 1, 16, 1.6, 19, 2.6], contorno: [13, 2.2, 16, 3.4, 19, 5], parte: [13, 1.2, 16, 2, 19, 3] };
 const largura = (paradas: number[], k: number) =>
   ["interpolate", ["linear"], ["zoom"], ...paradas.map((v, i) => (i % 2 ? Math.round(v * k * 100) / 100 : v))] as never;
+
+/** Peça em edição (ciano) e peça já montada (verde): contrastam com a planta amarela e com o satélite. */
+const COR_ATIVA = "#22E1FF";
+const COR_MONTADA = "#4ADE80";
 
 const VAZIO: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -134,7 +139,7 @@ function montar(
     return {
       type: "Feature",
       geometry: { type: "Polygon", coordinates: [[...anel, anel[0]]] },
-      properties: { id: a.id, ativa: !!ativas[i], nome: a.nome },
+      properties: { id: a.id, ativa: !!ativas[i], nome: a.nome, montada: pecaMontada(a) },
     };
   }));
   return {
@@ -142,6 +147,11 @@ function montar(
     parte: { type: "FeatureCollection", features: parte } as GeoJSON.FeatureCollection,
     contornos: { type: "FeatureCollection", features: contornos } as GeoJSON.FeatureCollection,
   };
+}
+
+/** Peça que já saiu do lugar original (movida, girada, encaixada ou reunida). */
+function pecaMontada(a: AjusteLocal) {
+  return !!(a.encaixe || a.grupo || a.t.offsetLesteM || a.t.offsetNorteM || a.t.rotacaoGraus || (a.t.escala && a.t.escala !== 1));
 }
 
 /** Parte de cada linha do desenho cru, por objeto (-1 = só a calibração da planta). */
@@ -311,6 +321,10 @@ export default function CalibrarPlanta({ camada, onFechar }: { camada: Camada; o
   const [erro, setErro] = useState<ErroApi | null>(null);
   const [parteConflito, setParteConflito] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
+  // quebra-cabeça (áudios do Carlos, 30/11/2026)
+  const [quebraAberto, setQuebraAberto] = useState(false);
+  const [quebraOcupado, setQuebraOcupado] = useState<string | null>(null);
+  const [nPartes, setNPartes] = useState(10);
 
   // refs espelham o estado para os handlers do mapa, que são registrados uma vez
   const tRef = useRef(t); tRef.current = t;
@@ -529,14 +543,19 @@ export default function CalibrarPlanta({ camada, onFechar }: { camada: Camada; o
         map.addSource("partes", { type: "geojson", data: d0.contornos });
         map.addLayer({
           id: "partes-fundo", type: "fill", source: "partes",
-          paint: { "fill-color": "#D9BD6F", "fill-opacity": ["case", ["get", "ativa"], 0.12, 0.04] as never },
+          // Áudio do Carlos (30/11/2026, 19h35): de longe a peça em edição
+          // sumia no meio do amarelo. A ativa fica em CIANO; as já montadas,
+          // em verde; as que faltam, no dourado de antes.
+          paint: {
+            "fill-color": ["case", ["get", "ativa"], COR_ATIVA, ["get", "montada"], COR_MONTADA, "#D9BD6F"] as never,
+            "fill-opacity": ["case", ["get", "ativa"], 0.22, ["get", "montada"], 0.08, 0.04] as never,
+          },
         });
         map.addLayer({
           id: "partes-linha", type: "line", source: "partes",
           paint: {
-            "line-color": "#D9BD6F",
-            "line-width": ["case", ["get", "ativa"], 2.5, 1.2] as never,
-            "line-dasharray": [3, 2],
+            "line-color": ["case", ["get", "ativa"], COR_ATIVA, ["get", "montada"], COR_MONTADA, "#D9BD6F"] as never,
+            "line-width": ["case", ["get", "ativa"], 3.5, 1.4] as never,
           },
         });
 
@@ -553,7 +572,7 @@ export default function CalibrarPlanta({ camada, onFechar }: { camada: Camada; o
         map.addLayer({
           id: "planta-parte", type: "line", source: "planta-parte",
           paint: {
-            "line-color": "#FFE299",
+            "line-color": COR_ATIVA,
             "line-width": largura(LARGURA.parte, k0) as never,
             "line-opacity": 0.95,
           },
@@ -1959,6 +1978,72 @@ export default function CalibrarPlanta({ camada, onFechar }: { camada: Camada; o
     await encaixarPecasDaVista();
   }
 
+  /**
+   * Põe na planta as peças do quebra-cabeça (bairros do DXF ou partes da
+   * divisão). O que já é de outra peça continua nela; nada é salvo sozinho.
+   */
+  function adicionarPecas(pecas: PecaGerada[], origem: string) {
+    const { novas, puladas } = pecasParaAjustes(pecas, ajustesRef.current);
+    if (!novas.length) {
+      setMsg(puladas.length ? `Nenhuma peça nova: ${puladas.length} ficaria(m) inteira(s) dentro de peças que já existem, ou passaria(m) do limite de 100 peças.` : "Nenhuma peça encontrada.");
+      return;
+    }
+    definir(tRef.current, [...ajustesRef.current, ...novas]);
+    setErro(null); setModo("mover"); setQuebraAberto(true);
+    selecionarParte(null);
+    setMsg(`${origem}: ${novas.length} peça(s) no quebra-cabeça` +
+      (puladas.length ? ` (${puladas.length} não coube(ram): ${puladas.slice(0, 4).join(", ")}${puladas.length > 4 ? "…" : ""})` : "") +
+      ". Clique numa peça da lista para ir até ela e montar. Salve quando quiser; Ctrl+Z desfaz.");
+  }
+
+  /** Áudio do Carlos (30/11/2026, 19h16): "desmontar em quebra-cabeça por bairro", do jeito que o arquivo traz. */
+  async function separarPorBairro(arquivo: File | undefined) {
+    if (!arquivo || quebraOcupado) return;
+    if (!/\.dxf$/i.test(arquivo.name)) { setMsg("Escolha o arquivo .dxf desta planta (no CAD: Salvar como → DXF)."); return; }
+    setQuebraOcupado("Enviando o DXF… 0%");
+    const r = await enviarArquivo<{ pecas: PecaGerada[]; linhasSoltas: number }>(
+      `/api/admin/cartografia/${camada.id}/bairros`, arquivo, {},
+      (pct) => setQuebraOcupado(pct < 100 ? `Enviando o DXF… ${pct}%` : "Separando os bairros do desenho…"));
+    setQuebraOcupado(null);
+    if (!r.ok) { setErro(r.erro); return; }
+    adicionarPecas(r.dados.pecas, "Separado por bairro");
+    if (r.dados.linhasSoltas > 0) setMsg(m => `${m} As ${fmt(r.dados.linhasSoltas)} linhas fora dos bairros (centro antigo, por exemplo) seguem com a planta inteira; use “Dividir em partes” para elas.`);
+  }
+
+  /**
+   * Áudio do Carlos (30/11/2026, 20h03): cidade quase toda centro, "desmembre
+   * em 20 partes" sem cortar quadra. Só entram as linhas que ainda não são de
+   * nenhuma peça e que estão à vista (camadas ligadas, não apagadas).
+   */
+  function dividirPlanta(n: number) {
+    const bruto = brutoRef.current;
+    if (!bruto || quebraOcupado) return;
+    const membros = membrosRef.current.m;
+    const ruas = /arruamento|eixo|meio fio|logradouro|via publica|cota|texto|paisag|veget|curva|selo|folha|prancha/;
+    const linhas: [number, number][][] = [];
+    bruto.features.forEach((f, i) => {
+      const nome = String(f.properties?.layer ?? "");
+      if (ocultosRef.current.has(nome) || ruas.test(normalizarCad(nome))) return;
+      const g = f.geometry;
+      const ls = g?.type === "MultiLineString" ? g.coordinates : g?.type === "LineString" ? [g.coordinates] : [];
+      ls.forEach((l, j) => {
+        const chave = g?.type === "MultiLineString" ? `${i}:${j}` : String(i);
+        if (excluidasRef.current.has(chave) || (membros[i]?.[g?.type === "MultiLineString" ? j : 0] ?? -1) >= 0) return;
+        linhas.push(l as [number, number][]);
+      });
+    });
+    if (!linhas.length) { setMsg("Todas as linhas já estão em peças. Remova peças ou use a planta inteira."); return; }
+    setQuebraOcupado(`Dividindo ${fmt(linhas.length)} linhas em ${n} partes…`);
+    // deixa a tela mostrar o aviso antes da conta
+    setTimeout(() => {
+      try {
+        const numero = ajustesRef.current.reduce((m, a) => Math.max(m, Number(a.nome.match(/^Parte (\d+)$/)?.[1] ?? 0)), 0);
+        const pecas = dividirEmPartes(linhas, n, "Parte", ajustesRef.current.flatMap(aneisParte)).map((p, i) => ({ ...p, nome: `Parte ${numero + i + 1}` }));
+        adicionarPecas(pecas, `Dividido em ${pecas.length} partes`);
+      } finally { setQuebraOcupado(null); }
+    }, 30);
+  }
+
   function selecionarDescricao(sugeridas?: Set<string>) {
     const bruto = brutoRef.current, termos = termosDescricaoCad(descricao);
     if (!bruto) return;
@@ -2225,7 +2310,7 @@ export default function CalibrarPlanta({ camada, onFechar }: { camada: Camada; o
             <p className="lp-display text-lg leading-tight text-texto">{camada.nome}</p>
             <p className="mt-0.5 text-[13px] leading-snug text-texto-2">
               {modo === "mover" && !parteAtual && "Arraste a planta com o mouse até bater no satélite. Segure Shift enquanto arrasta para andar devagar; setas do teclado para o ajuste fino (Shift = 1 m). Ctrl+Z desfaz."}
-              {modo === "mover" && parteAtual && `Movendo só “${parteAtual.nome}” (linhas laranja). O resto da planta fica parado. Arraste, use as setas ou gire no painel abaixo. Para voltar a mover tudo, escolha “Planta inteira”.`}
+              {modo === "mover" && parteAtual && `Movendo só “${parteAtual.nome}” (linhas em ciano). O resto da planta fica parado. Arraste, use as setas ou gire no painel abaixo. Para voltar a mover tudo, escolha “Planta inteira”.`}
               {modo === "parte" && novoPoligono && "Clique nos cantos do novo polígono. Enter fecha o contorno."}
               {modo === "parte" && laco && (desenho.length < 3
                 ? "Marque pontos em volta do que quer selecionar — quadras, lotes, linhas — em qualquer formato."
@@ -2286,6 +2371,9 @@ export default function CalibrarPlanta({ camada, onFechar }: { camada: Camada; o
             <button className={chip(false)} onClick={() => mudarMapaGrande(!mapaGrande)}
               title={mapaGrande ? "Mostra o cabeçalho e as instruções" : "Esconde o cabeçalho e põe os botões numa linha só, para o mapa ocupar a tela"}>
               {mapaGrande ? <><Minimize2 className="size-4" /> Mostrar instruções</> : <><Maximize2 className="size-4" /> Mapa grande</>}</button>
+            <button className={chip(quebraAberto)} onClick={() => setQuebraAberto(v => !v)}
+              title="Desmonta a planta em peças (por bairro do DXF ou em N partes sem cortar quadra) e lista as peças para montar uma a uma">
+              <Puzzle className="size-4" /> Quebra-cabeça{ajustes.length ? ` (${ajustes.filter(pecaMontada).length}/${ajustes.length})` : ""}</button>
             <button className={chip(modo === "mover")} onClick={() => setModo("mover")}><Move className="size-4" /> Mover planta</button>
             <button className={chip(modo === "objeto")} onClick={() => setModo("objeto")}
               title="Clique numa peça fechada para separá-la e mover só ela"><MousePointer2 className="size-4" /> Selecionar peça</button>
@@ -2463,6 +2551,63 @@ export default function CalibrarPlanta({ camada, onFechar }: { camada: Camada; o
                 onClick={() => { const v = desenhoRef.current.slice(0, -1); desenhoRef.current = v; setDesenho(v); }}>Desfazer ponto</button>
               <button type="button" disabled={desenho.length < 3} onClick={() => fecharAreaRef.current()}
                 className="btn-verde px-3 py-1 text-xs disabled:opacity-50">Fechar a área</button>
+            </div>
+          )}
+          {quebraAberto && modo !== "parte" && (
+            <div role="dialog" aria-label="Quebra-cabeça da planta"
+              className="absolute left-3 top-3 z-10 flex max-h-[calc(100%-1.5rem)] w-72 flex-col gap-2 rounded-xl border border-linha bg-superficie/95 p-3 text-sm shadow-lg">
+              <div className="flex items-center justify-between gap-2">
+                <strong className="flex items-center gap-1.5"><Puzzle className="size-4" /> Quebra-cabeça</strong>
+                <button type="button" aria-label="Fechar" onClick={() => setQuebraAberto(false)} className="rounded p-1 text-texto-2 hover:bg-superficie-2"><X className="size-4" /></button>
+              </div>
+              <label className={"btn-contorno cursor-pointer rounded-lg px-3 py-1.5 text-center " + (quebraOcupado ? "pointer-events-none opacity-50" : "")}
+                title="Envie o mesmo DXF desta planta: cada bairro/loteamento que o arquivo traz em bloco vira uma peça">
+                Separar por bairro (do DXF)
+                <input type="file" accept=".dxf" className="sr-only" disabled={!!quebraOcupado}
+                  onChange={(e) => { void separarPorBairro(e.target.files?.[0]); e.target.value = ""; }} />
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button type="button" className="btn-contorno flex-1 rounded-lg px-3 py-1.5" disabled={!!quebraOcupado || carregando}
+                  onClick={() => dividirPlanta(nPartes)}
+                  title="Reparte o que ainda não é peça em regiões vizinhas, cada quadra inteira numa região só">Dividir em</button>
+                <input type="number" min={2} max={60} value={nPartes} aria-label="Número de partes"
+                  onChange={(e) => setNPartes(Math.max(2, Math.min(60, Math.round(Number(e.target.value) || 2))))}
+                  className="w-16 rounded-lg border border-linha-forte bg-superficie px-2 py-1.5 text-right tabular-nums" />
+                <span className="text-texto-2">partes</span>
+              </div>
+              {quebraOcupado && <p role="status" className="text-xs text-texto-2">{quebraOcupado}</p>}
+              {ajustes.length > 0 ? <>
+                <p className="text-xs text-texto-2">
+                  <span className="mr-2 inline-block size-2.5 rounded-sm align-middle" style={{ background: COR_ATIVA }} />em edição
+                  <span className="mx-2 inline-block size-2.5 rounded-sm align-middle" style={{ background: COR_MONTADA }} />montada
+                  <span className="mx-2 inline-block size-2.5 rounded-sm align-middle bg-[#D9BD6F]" />falta
+                </p>
+                <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
+                  {ajustes.map((a) => {
+                    const ativaAqui = !!parteAtual && mesmaPeca(a, parteAtual), feita = pecaMontada(a);
+                    return <li key={a.id}>
+                      <button type="button" onClick={() => localizarParte(a.id)}
+                        className={"flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-superficie-2 " + (ativaAqui ? "bg-superficie-2 font-semibold" : "")}>
+                        <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: ativaAqui ? COR_ATIVA : feita ? COR_MONTADA : "#D9BD6F" }} />
+                        <span className="truncate">{a.nome}</span>
+                      </button>
+                    </li>;
+                  })}
+                </ul>
+                <button type="button" className="btn-contorno rounded-lg px-3 py-1" onClick={() => {
+                  selecionarParte(null);
+                  const b = brutoRef.current, mapa = mapRef.current;
+                  if (b && mapa) {
+                    const g = afim(centroRef.current, tRef.current);
+                    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+                    for (const f of b.features) if (f.geometry?.type === "MultiLineString") for (const l of f.geometry.coordinates) {
+                      const [x, y] = aplicarMatrizPonto(g, l[0] as [number, number]);
+                      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+                    }
+                    if (x0 < x1) mapa.fitBounds([[x0, y0], [x1, y1]], { padding: 40 });
+                  }
+                }}>Ver a planta inteira</button>
+              </> : <p className="text-xs text-texto-2">Ainda não há peças. Separe por bairro ou divida a planta; cada peça aparece aqui para você clicar e montar.</p>}
             </div>
           )}
           {modo === "mover" && (

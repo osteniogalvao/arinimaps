@@ -35,6 +35,7 @@ export function deslocarPlanta(r: ResultadoDxf, [dx, dy]: [number, number]) {
     else if (g?.type === "LineString") g.coordinates = g.coordinates.map((c) => mover(c as [number, number]));
   }
   for (const t of r.textos) t.c = mover(t.c);
+  for (const b of r.blocos ?? []) b.linhas = b.linhas.map((l) => l.map(mover));
   r.bbox = [arred(r.bbox[0] + dx), arred(r.bbox[1] + dy), arred(r.bbox[2] + dx), arred(r.bbox[3] + dy)];
   r.centro = mover(r.centro);
 }

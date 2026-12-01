@@ -44,8 +44,18 @@ const ZONAS: Record<number, string> = {
  */
 export type TextoPlanta = { t: string; k: "q" | "n" | "l" | "a"; h: number; c: [number, number]; v?: number };
 
+/**
+ * Desenho de um bloco inserido UMA vez no model space (áudio do Carlos,
+ * 30/11/2026: "todo o arquivo já vem separado por bairro, só que é tudo
+ * junto"). No DXF de Iturama cada loteamento é um bloco ("JB II", "CENTRAL
+ * PARK 1", "RIVIERA"...). As linhas já estão no geojson; aqui só o grupo.
+ */
+export type BlocoDxf = { nome: string; linhas: [number, number][][] };
+
 export type ResultadoDxf = {
   geojson: GeoJSON.FeatureCollection;
+  /** blocos do model space com o desenho de cada um (bairros/loteamentos) */
+  blocos: BlocoDxf[];
   /** números de quadra/lote e áreas escritas no desenho (áudio do Carlos, 28/11/2026) */
   textos: TextoPlanta[];
   linhas: number;
@@ -84,7 +94,7 @@ export class ErroDxf extends Error {
   }
 }
 
-type Poli = { layer: string; pts: [number, number][] };
+type Poli = { layer: string; pts: [number, number][]; bloco?: string };
 type TextoBruto = { s: string; x: number; y: number; h: number };
 
 /** Textos que podem ser número/quadra/área: TEXT, MTEXT e o valor de atributo de bloco. */
@@ -450,7 +460,7 @@ export async function converterDxf(
       return [ix + dx * cos - dy * sen, iy + dx * sen + dy * cos];
     };
   };
-  const expandir = (ins: Entidade, externa: Transf | null, profundidade: number, pilha: Set<string>) => {
+  const expandir = (ins: Entidade, externa: Transf | null, profundidade: number, pilha: Set<string>, raiz: string) => {
     const nome = ins.nomeBloco as string;
     const b = blocos.get(nome);
     if (!b) { blocosNaoResolvidos++; return; }
@@ -460,7 +470,7 @@ export async function converterDxf(
     for (const p of b.polis) {
       if (pontosBlocos > TETO_PONTOS_BLOCOS) return;
       pontosBlocos += p.pts.length;
-      saida.push({ layer: p.layer, pts: p.pts.map(t) });
+      saida.push({ layer: p.layer, pts: p.pts.map(t), bloco: raiz });
     }
     if (b.textos.length) {
       const [ox, oy] = t([0, 0]), [ux, uy] = t([1, 0]);
@@ -470,11 +480,17 @@ export async function converterDxf(
     if (b.polis.length) blocosExpandidos++;
     if (b.insercoes.length) {
       pilha.add(nome);
-      for (const filho of b.insercoes) expandir(filho, t, profundidade + 1, pilha);
+      for (const filho of b.insercoes) expandir(filho, t, profundidade + 1, pilha, raiz);
       pilha.delete(nome);
     }
   };
-  for (const ins of insercoes) expandir(ins, null, 0, new Set());
+  // bloco inserido várias vezes é símbolo (árvore, poste), não bairro
+  const vezes = new Map<string, number>();
+  for (const ins of insercoes) vezes.set(ins.nomeBloco as string, (vezes.get(ins.nomeBloco as string) ?? 0) + 1);
+  for (const ins of insercoes) {
+    const nome = ins.nomeBloco as string;
+    expandir(ins, null, 0, new Set(), vezes.get(nome) === 1 ? nome : "");
+  }
 
   if (!saida.length) {
     const dominantes = Object.entries(porTipo).sort((a, b) => b[1] - a[1]).slice(0, 3)
@@ -562,6 +578,7 @@ export async function converterDxf(
 
   // ---- projeção, bbox e agrupamento por layer ----
   const porLayer = new Map<string, [number, number][][]>();
+  const porBloco = new Map<string, [number, number][][]>();
   const bbox: [number, number, number, number] = [180, 90, -180, -90];
   let linhas = 0, pontosDescartados = 0;
 
@@ -580,6 +597,10 @@ export async function converterDxf(
     if (validos.length < 2) continue;
     if (!porLayer.has(poli.layer)) porLayer.set(poli.layer, []);
     porLayer.get(poli.layer)!.push(validos);
+    if (poli.bloco) {
+      if (!porBloco.has(poli.bloco)) porBloco.set(poli.bloco, []);
+      porBloco.get(poli.bloco)!.push(validos);
+    }
     linhas++;
   }
 
@@ -603,6 +624,7 @@ export async function converterDxf(
 
   return {
     textos,
+    blocos: [...porBloco.entries()].map(([nome, l]) => ({ nome, linhas: l })),
     geojson: {
       type: "FeatureCollection",
       features: [...porLayer.entries()].map(([layer, l]) => ({
