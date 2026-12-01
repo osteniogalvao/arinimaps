@@ -1,6 +1,5 @@
 import { acessoAtendimento } from "@/lib/atendimento-acesso";
 import { PERFIL_LABEL, SETORES_ATENDIMENTO, nomeSetor } from "@/lib/atendimento-rotulos";
-import NavAtendimento from "@/components/atendimento/NavAtendimento";
 import CampanhasAtendimento from "@/components/atendimento/CampanhasAtendimento";
 
 export const metadata = { title: "Campanhas do atendimento" };
@@ -22,7 +21,6 @@ export default async function Campanhas() {
           As respostas caem no Atendimento como qualquer conversa.
         </p>
       </div>
-      <NavAtendimento atual="campanhas" triagem={triagem} diretoria={diretoria} />
       <CampanhasAtendimento setores={SETORES_ATENDIMENTO.map((s) => ({ id: s, nome: nomeSetor(s) }))} perfis={PERFIS} />
     </div>
   );

@@ -3,7 +3,6 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { acessoAtendimento } from "@/lib/atendimento-acesso";
 import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, STATUS_LABEL } from "@/lib/atendimento-rotulos";
 import { CANAIS, filtroContatos, lerContatos } from "@/lib/atendimento-contatos";
-import NavAtendimento from "@/components/atendimento/NavAtendimento";
 import DesbloquearContato from "@/components/atendimento/DesbloquearContato";
 import { CAMPO_COMPACTO, TABELA, TABELA_CAIXA, TBODY, TD, TH, THEAD, TR } from "@/components/admin/estilos";
 
@@ -37,7 +36,6 @@ export default async function ContatosAtendimento({ searchParams }: PageProps<"/
         <h1 className="lp-display text-2xl text-texto">Contatos</h1>
         <p className="text-sm text-texto-2">{contatos.length.toLocaleString("pt-BR")} contato(s){contatos.length > mostrados.length ? `, mostrando ${mostrados.length}` : ""}</p>
       </div>
-      <NavAtendimento atual="contatos" triagem={triagem} diretoria={diretoria} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Link href="?" aria-current={!verBloqueados ? "page" : undefined}
           className={"rounded-full border px-4 py-1.5 " + (!verBloqueados ? "border-verde bg-verde/12 font-semibold" : "border-linha text-texto-2")}>Todos os contatos</Link>

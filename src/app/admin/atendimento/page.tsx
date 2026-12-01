@@ -2,9 +2,8 @@ import { redirect } from "next/navigation";
 import { ator, temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
-import {
-  estaAdiada, falta0156, naAutomatica, nomeSetor, papelAtendimento, podeVer, SETORES_ATENDIMENTO, type Conversa,
-} from "@/lib/atendimento";
+import { estaAdiada, falta0156, naAutomatica, papelAtendimento, podeVer, type Conversa } from "@/lib/atendimento";
+import { caixasDoAtendimento } from "@/lib/atendimento-caixas";
 import InboxAtendimento from "@/components/atendimento/InboxAtendimento";
 
 export const metadata = { title: "Atendimento" };
@@ -21,42 +20,18 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
   const q = await searchParams;
   const papel = await papelAtendimento(a);
   const triagem = papel !== "atendente";
-  const meusSetores = SETORES_ATENDIMENTO.filter((s) => triagem || a.setores.includes(s));
   const admin = supabaseAdmin();
-
-  // contagem das caixas (conversas em aberto que a pessoa enxerga)
-  const { data: abertas, error } = await admin.from("atendimento_conversas")
-    .select("setor, responsavel, nao_lidas, status, menu_enviado_em, menu_respondido_em, ari_ativa_em, adiada_ate, adiada_em, ultima_entrada_em").neq("status", "resolvida").limit(5000);
-  if (error) {
+  const { caixas, padrao, erro } = await caixasDoAtendimento(a, papel);
+  if (erro) {
     return (
       <div className="space-y-4">
         <CabecalhoPagina titulo="Atendimento" eyebrow="Central" />
         <p className="cartao p-5" role="alert">
-          {falta0156(error.message) ? "Falta rodar a migration 0156 (Atendimento por setores) no Supabase." : "Falha ao carregar o atendimento."}
+          {falta0156(erro) ? "Falta rodar a migration 0156 (Atendimento por setores) no Supabase." : "Falha ao carregar o atendimento."}
         </p>
       </div>
     );
   }
-  const todasVisiveis = (abertas ?? []).filter((c) => podeVer(a, papel, c));
-  const visiveis = todasVisiveis.filter((c) => !estaAdiada(c));
-  const adiadas = todasVisiveis.filter((c) => estaAdiada(c));
-  const conta = (f: (c: (typeof visiveis)[number]) => boolean) => {
-    const l = visiveis.filter(f);
-    return { total: l.length, naoLidas: l.reduce((s, c) => s + (c.nao_lidas ? 1 : 0), 0) };
-  };
-  const caixas: { id: string; rotulo: string; total?: number; naoLidas?: number }[] = [
-    { id: "minhas", rotulo: "Minhas conversas", ...conta((c) => c.responsavel === a.userId) },
-    // só o que precisa de uma pessoa decidir; quem está no menu ou com a Ari fica em "Automático"
-    ...(triagem ? [{ id: "central", rotulo: "Caixa central (triagem)", ...conta((c) => !c.setor && !naAutomatica(c)) }] : []),
-    ...meusSetores.map((s) => ({ id: "setor:" + s, rotulo: nomeSetor(s), ...conta((c) => c.setor === s) })),
-    ...(triagem ? [{ id: "automatico", rotulo: "Automático (menu e Ari)", ...conta((c) => naAutomatica(c)) }] : []),
-    ...(triagem ? [{ id: "todas", rotulo: "Todas em aberto", ...conta(() => true) }] : []),
-    ...(adiadas.length ? [{ id: "adiadas", rotulo: "Adiadas", total: adiadas.length }] : []),
-    { id: "resolvidas", rotulo: "Resolvidas" },
-  ];
-  const padrao = triagem && conta((c) => !c.setor && !naAutomatica(c)).total ? "central"
-    : conta((c) => c.responsavel === a.userId).total ? "minhas"
-    : meusSetores[0] ? "setor:" + meusSetores[0] : "minhas";
   const caixa = typeof q.caixa === "string" && (caixas.some((c) => c.id === q.caixa) || q.caixa === "adiadas") ? q.caixa : padrao;
   const busca = typeof q.q === "string" ? q.q.trim().slice(0, 60) : "";
   // filtros e ordenar (como no atendimento da Arini Negócios)

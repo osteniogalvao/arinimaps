@@ -2,7 +2,6 @@ import Link from "next/link";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
 import ConversaAtendimento from "@/components/atendimento/ConversaAtendimento";
 import ListaConversas from "@/components/atendimento/ListaConversas";
-import NavAtendimento from "@/components/atendimento/NavAtendimento";
 import MeuPerfilAtendimento from "@/components/atendimento/MeuPerfilAtendimento";
 import type { Conversa } from "@/lib/atendimento";
 
@@ -39,24 +38,7 @@ export default function InboxAtendimento({ papel, triagem, diretoria, caixas, ca
           <MeuPerfilAtendimento atual={perfil} />
         </div>
       </div>
-      <NavAtendimento atual="conversas" triagem={triagem} diretoria={diretoria} />
-      <div className="cartao grid min-h-[78vh] overflow-hidden !p-0 lg:grid-cols-[210px_320px_minmax(0,1fr)]">
-        {/* caixas */}
-        <nav aria-label="Caixas" className={"border-linha bg-superficie-2/40 py-2 lg:border-r " + (aberta ? "hidden lg:block" : "")}>
-          {caixas.map((c) => (
-            <Link key={c.id} href={"?" + new URLSearchParams({ caixa: c.id }).toString()}
-              className={"mx-2 flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm transition-colors " + (c.id === caixa ? "bg-verde text-white font-semibold" : "text-texto-2 hover:bg-superficie-2 hover:text-texto")}>
-              <span className="truncate">{c.rotulo}</span>
-              {c.total !== undefined && (
-                <span className="flex shrink-0 items-center gap-1.5">
-                  {!!c.naoLidas && <span className="rounded-full bg-ouro px-1.5 text-[11px] font-bold text-fundo">{c.naoLidas}</span>}
-                  <span className={"tabular-nums text-xs " + (c.id === caixa ? "text-white/80" : "")}>{c.total}</span>
-                </span>
-              )}
-            </Link>
-          ))}
-        </nav>
-
+      <div className="cartao grid min-h-[78vh] overflow-hidden !p-0 lg:grid-cols-[320px_minmax(0,1fr)]">
         {/* lista */}
         <aside className={"flex flex-col border-linha lg:border-r " + (aberta ? "hidden lg:flex" : "")}>
           <div className="space-y-2 border-b border-linha p-3">

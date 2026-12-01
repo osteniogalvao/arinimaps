@@ -5,7 +5,6 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { acessoAtendimento } from "@/lib/atendimento-acesso";
 import { iaConfigurada, modeloIa } from "@/lib/ia/config";
 import { contar, Indicadores } from "@/components/admin/Painel";
-import NavAtendimento from "@/components/atendimento/NavAtendimento";
 
 export const metadata = { title: "Agentes IA do atendimento" };
 
@@ -37,7 +36,6 @@ export default async function AgentesIA() {
         <h1 className="lp-display text-2xl text-texto">Agentes IA</h1>
         <p className="mt-1 max-w-3xl text-sm text-texto-2">Agentes que respondem sozinhos no atendimento e passam a conversa para a equipe na hora certa.</p>
       </div>
-      <NavAtendimento atual="agentes" triagem={triagem} diretoria={diretoria} />
 
       <section className="cartao p-6">
         <div className="flex flex-wrap items-start gap-4">
