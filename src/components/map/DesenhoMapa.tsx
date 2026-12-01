@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { Map as MLMap, MapMouseEvent, GeoJSONSource, PointLike } from "maplibre-gl";
 import { ESTILO_BASE, CENTRO_REGIAO } from "@/lib/map/config";
 import { carregarMaplibre } from "@/lib/map/maplibre";
-import { Eraser, MapPin, MousePointerClick, PenLine, Search, Upload } from "lucide-react";
+import { CheckCircle2, Eraser, MapPin, MousePointerClick, PenLine, Search, Upload } from "lucide-react";
 import { plural } from "@/lib/format";
 import { centroDe, transformarGeoJSON, TRANSFORM_ZERO, type AjusteLocal, type Transform } from "@/lib/geo/deslocar";
 
@@ -56,6 +56,8 @@ export default function DesenhoMapa({ onChange, inicial, onSelecionar, planta, r
   const [modo, setModo] = useState<"selecionar" | "poligono" | "ponto">(onSelecionar ? "selecionar" : "poligono");
   const selecionarRef = useRef(onSelecionar);
   selecionarRef.current = onSelecionar;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   const modoRef = useRef(modo);
   modoRef.current = modo;
   const [vertices, setVertices] = useState<[number, number][]>([]);
@@ -254,32 +256,40 @@ export default function DesenhoMapa({ onChange, inicial, onSelecionar, planta, r
             ? map.queryRenderedFeatures(e.point, { layers: ["sel-lotes-fill"] })[0] : undefined;
           if (noLote?.properties?.id) {
             selecionarRef.current?.({ tipo: "lote", id: String(noLote.properties.id) });
-            setMsg("O ponto caiu num lote da planta: o lote inteiro foi selecionado.");
+            setMsg("O ponto caiu num lote da planta: trazendo a divisa do lote inteiro.");
             return;
           }
           const geom: GeoJSON.Point = { type: "Point", coordinates: lngLat };
           setVertices([]);
           render(geom, []);
-          onChange({ geometry: geom, fonte: "ponto" });
+          onChangeRef.current({ geometry: geom, fonte: "ponto" });
           setMsg("Ponto marcado. Arraste o mapa e clique de novo para reposicionar.");
         } else {
-          const novos = [...verticesRef.current, lngLat];
+          const vs = verticesRef.current;
+          // 01/12/2026 (vídeo do Carlos): clicar de novo no primeiro canto fecha
+          // o desenho; o duplo clique continua valendo, mas não é óbvio
+          const perto = (v: [number, number], px: number) => {
+            const a = map.project(v);
+            return Math.hypot(a.x - e.point.x, a.y - e.point.y) <= px;
+          };
+          if (vs.length >= 3 && perto(vs[0], 14)) { fecharPoligono(); return; }
+          // o duplo clique dispara dois cliques no mesmo lugar: não repete o canto
+          if (vs.length && perto(vs[vs.length - 1], 4)) return;
+          const novos = [...vs, lngLat];
           setVertices(novos);
           render(null, novos);
-          setMsg(`${plural(novos.length, "vértice")} — duplo clique para fechar o polígono.`);
+          // com 3 cantos ou mais a divisa já vale para o formulário, mesmo
+          // que a pessoa não feche o desenho antes de enviar
+          if (novos.length >= 3) onChangeRef.current({ geometry: { type: "Polygon", coordinates: [[...novos, novos[0]]] }, fonte: "desenho" });
+          setMsg(novos.length < 3
+            ? `${plural(novos.length, "canto")} marcado${novos.length > 1 ? "s" : ""}. Continue clicando nos cantos do terreno.`
+            : `${plural(novos.length, "canto")} marcados. Para terminar, clique no primeiro canto, dê duplo clique ou use “Concluir desenho”.`);
         }
       });
 
       map.on("dblclick", () => {
         if (modoRef.current !== "poligono") return;
-        const vs = verticesRef.current;
-        if (vs.length < 3) { setMsg("Um polígono precisa de pelo menos 3 pontos."); return; }
-        const anel = [...vs, vs[0]];
-        const geom: GeoJSON.Polygon = { type: "Polygon", coordinates: [anel] };
-        setVertices([]);
-        render(geom, []);
-        onChange({ geometry: geom, fonte: "desenho" });
-        setMsg("Polígono fechado. Use “Limpar” para refazer.");
+        fecharPoligono();
       });
     })();
 
@@ -318,7 +328,7 @@ export default function DesenhoMapa({ onChange, inicial, onSelecionar, planta, r
 
       setVertices([]);
       render(feature.geometry, []);
-      onChange({
+      onChangeRef.current({
         geometry: feature.geometry,
         fonte: file.name.toLowerCase().endsWith(".kmz") ? "kmz" : "kml",
       });
@@ -352,6 +362,18 @@ export default function DesenhoMapa({ onChange, inicial, onSelecionar, planta, r
     enquadrar(map, inicial.geometry);
   }, [pronto, inicial, render]);
 
+  /** Fecha o desenho em andamento e entrega a divisa ao formulário. */
+  function fecharPoligono() {
+    const vs = verticesRef.current;
+    if (vs.length < 3) { setMsg("A divisa precisa de pelo menos 3 cantos."); return; }
+    const anel = [...vs, vs[0]];
+    const geom: GeoJSON.Polygon = { type: "Polygon", coordinates: [anel] };
+    setVertices([]);
+    render(geom, []);
+    onChangeRef.current({ geometry: geom, fonte: "desenho" });
+    setMsg("Divisa concluída. Use “Limpar” para refazer.");
+  }
+
   function limpar() {
     setVertices([]);
     render(null, []);
@@ -378,6 +400,12 @@ export default function DesenhoMapa({ onChange, inicial, onSelecionar, planta, r
         <button type="button" onClick={limpar} className="btn-contorno inline-flex items-center gap-1.5 px-3.5 py-2">
           <Eraser className="size-4" /> Limpar
         </button>
+        {modo === "poligono" && vertices.length >= 3 && (
+          <button type="button" onClick={fecharPoligono}
+            className="inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 border border-verde bg-verde font-semibold text-fundo transition hover:opacity-90">
+            <CheckCircle2 className="size-4" /> Concluir desenho
+          </button>
+        )}
       </div>
       {!planta && <div className="flex flex-wrap items-end gap-2 text-sm" role="search" aria-label="Ir para quadra e lote"
         onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); void irParaQuadraLote(); } }}>
@@ -405,7 +433,8 @@ export default function DesenhoMapa({ onChange, inicial, onSelecionar, planta, r
         {msg || (pronto && inicial?.fonte === "car" ? "Divisa trazida do CAR. Se ela não estiver certa, use Limpar e desenhe a área."
           : pronto && inicial?.fonte === "lote" ? "Divisa trazida da planta da cidade. Se ela não estiver certa, use Limpar e desenhe o lote."
           : pronto && modo === "selecionar" ? "Aproxime o mapa até o seu imóvel e clique dentro da divisa tracejada para selecioná-lo."
-          : pronto ? "Clique no mapa para desenhar a divisa do imóvel, ou suba o KML/KMZ da propriedade." : "Carregando mapa…")}
+          : pronto && modo === "ponto" ? "Clique no mapa onde fica o imóvel. Se cair dentro de um lote da planta, o lote inteiro é marcado."
+          : pronto ? "Clique em cada canto do terreno no mapa; para terminar, clique de novo no primeiro canto. Ou suba o KML/KMZ da propriedade." : "Carregando mapa…")}
       </p>
     </div>
   );

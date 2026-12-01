@@ -53,6 +53,7 @@ export default function NovoImovel() {
   const [geometria, setGeometria] = useState<GeometriaEscolhida | null>(null);
   const [fotos, setFotos] = useState<File[]>([]);
   const [erro, setErro] = useState("");
+  const [avisoLote, setAvisoLote] = useState("");
   // áudio do Carlos (17/11, 19h09): anúncio só nos municípios atendidos
   const atendidos = useMunicipiosAtendidos();
   const [enviando, setEnviando] = useState(false);
@@ -117,10 +118,14 @@ export default function NovoImovel() {
 
   // divisa do lote urbano (de "Este lote é meu" no mapa ou do clique na etapa de localização)
   function carregarLote(id: string) {
-    fetch(`/api/geo/lotes/${encodeURIComponent(id)}`)
+    setAvisoLote("");
+    fetch(`/api/geo/lotes/${encodeURIComponent(id)}?para=anunciar`)
       .then((r) => (r.ok ? r.json() : null))
       .then((f) => {
-        if (!f?.geometry) return;
+        if (!f?.geometry) {
+          setAvisoLote("Não conseguimos trazer a divisa deste lote. Use “Redesenhar” e clique nos cantos do terreno.");
+          return;
+        }
         const g: GeometriaEscolhida = { geometry: f.geometry, fonte: "lote" };
         const p = f.properties ?? {};
         setLote({ id: p.id, area_m2: Number(p.area_m2), municipio: p.municipio ?? null });
@@ -135,7 +140,7 @@ export default function NovoImovel() {
           area_declarada: atual.area_declarada || String(Math.round(Number(p.area_m2))),
         }));
       })
-      .catch(() => undefined);
+      .catch(() => setAvisoLote("Não conseguimos trazer a divisa deste lote. Use “Redesenhar” e clique nos cantos do terreno."));
   }
 
   // divisa do CAR (de "Esta área é minha" no mapa ou do clique na etapa de localização)
@@ -666,6 +671,11 @@ export default function NovoImovel() {
               Lados, metragem e o que mais ajudar a conferir a divisa. A equipe Arini analisa e confirma antes de publicar.
             </p>
           </div>
+        )}
+        {avisoLote && !geometria && (
+          <p role="alert" className="flex items-start gap-2 text-sm font-semibold text-critico">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />{avisoLote}
+          </p>
         )}
         {geometria && (
           <p className="flex items-center gap-1.5 text-sm font-semibold text-verde">
