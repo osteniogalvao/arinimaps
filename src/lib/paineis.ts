@@ -5,6 +5,8 @@
  *  - "CRM Arini Brasil": só o CRM, com o menu no jeito do CRM da Arini
  *    Negócios (lista curta e plana, na mesma ordem: Dashboard, Captação,
  *    Marketing, Imóveis, Proprietários…), filtrado pelos setores da pessoa;
+ *  - "Atendimento": só o atendimento (caixa de entrada, chat, contatos,
+ *    campanhas…), com o menu lateral do atendimento antigo (01/12/2026);
  *  - "Sistema completo": o resto da Central, sem as telas do CRM.
  *
  * A escolha fica num cookie e só muda o MENU. A trava de acesso continua em
@@ -14,12 +16,21 @@
 
 import type { SetorId } from "./setores";
 
-export type Painel = "crm" | "sistema";
+export type Painel = "crm" | "atendimento" | "sistema";
 export const COOKIE_PAINEL = "arini_painel";
-export const painelValido = (v: unknown): Painel | null => (v === "crm" || v === "sistema" ? v : null);
+export const painelValido = (v: unknown): Painel | null => (v === "crm" || v === "atendimento" || v === "sistema" ? v : null);
 
 /** Início de cada painel. */
-export const INICIO_PAINEL: Record<Painel, string> = { crm: "/admin/painel-crm", sistema: "/admin" };
+export const INICIO_PAINEL: Record<Painel, string> = { crm: "/admin/painel-crm", atendimento: "/admin/atendimento", sistema: "/admin" };
+
+/**
+ * Painel do Atendimento (pedido do Stenio, 01/12/2026, igual à Arini
+ * Negócios: um CRM completo e uma área só de atendimento): estas telas abrem
+ * com o menu lateral do atendimento no lugar do menu da Central.
+ */
+export function ehTelaAtendimento(caminho: string): boolean {
+  return caminho === "/admin/atendimento" || caminho.startsWith("/admin/atendimento/") || caminho === "/admin/comercial/whatsapp/conexao";
+}
 
 /**
  * Item do menu do CRM. `setores` vazio = toda a equipe. A Diretoria vê tudo
@@ -29,9 +40,9 @@ export type GrupoCrm = "topo" | "dia" | "comercial" | "imoveis" | "juridico" | "
 export type ItemCrm = { href: string; rotulo: string; setores: SetorId[]; grupo: GrupoCrm };
 
 /**
- * Blocos do menu do CRM, na ordem de uso (pedido do Stenio, 01/12/2026: "o
- * chat e a caixa de entrada devem ficar no topo"): o que se usa a toda hora
- * primeiro, as áreas de trabalho no meio e a gestão e as configurações no fim.
+ * Blocos do menu do CRM, na ordem de uso: o que se usa a toda hora primeiro,
+ * as áreas de trabalho no meio e a gestão e as configurações no fim. O Chat e
+ * a Caixa de entrada ficam no painel do Atendimento.
  */
 export const GRUPOS_CRM: { id: GrupoCrm; titulo: string | null }[] = [
   { id: "topo", titulo: null },
@@ -48,9 +59,7 @@ export const GRUPOS_CRM: { id: GrupoCrm; titulo: string | null }[] = [
  * mesmos setores que cada página exige.
  */
 export const MENU_CRM: ItemCrm[] = [
-  // topo: conversar e responder
-  { href: "/admin/chat", rotulo: "Chat", setores: [], grupo: "topo" },
-  { href: "/admin/atendimento", rotulo: "Caixa de entrada", setores: [], grupo: "topo" },
+  // o Chat e a Caixa de entrada moram no painel do Atendimento (01/12/2026)
   { href: "/admin/painel-crm", rotulo: "Dashboard", setores: [], grupo: "topo" },
   { href: "/admin/notificacoes", rotulo: "Notificações", setores: [], grupo: "topo" },
   // meu dia
@@ -95,8 +104,6 @@ export const MENU_CRM: ItemCrm[] = [
   { href: "/admin/movimentacoes", rotulo: "Movimentações", setores: ["diretoria"], grupo: "gestao" },
   { href: "/admin/usuarios", rotulo: "Usuários", setores: ["diretoria"], grupo: "gestao" },
   { href: "/admin/auditoria", rotulo: "Auditoria", setores: ["seguranca", "diretoria"], grupo: "gestao" },
-  // áudio do Carlos, 01/12/2026: não achava onde configurar o menu do WhatsApp
-  { href: "/admin/atendimento/configurar", rotulo: "Configurar atendimento", setores: ["diretoria"], grupo: "gestao" },
   { href: "/admin/crm-antigo", rotulo: "CRM antigo", setores: ["operacoes", "comercial"], grupo: "gestao" },
 ];
 

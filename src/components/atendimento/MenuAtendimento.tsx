@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   BarChart3, Bot, CalendarDays, ChevronDown, ChevronRight, Inbox, LifeBuoy, Megaphone, MessageSquare,
-  PanelLeftClose, PanelLeftOpen, Radio, Settings, UserCheck, Users, Zap,
+  ArrowLeftRight, Handshake, MessageCircle, PanelLeftClose, PanelLeftOpen, Radio, Settings, UserCheck, Users, Zap,
 } from "lucide-react";
 import type { Caixa } from "@/lib/atendimento-caixas";
 
@@ -15,7 +15,8 @@ type Item = { id: string; href: string; rotulo: string; icone: typeof Inbox; tot
  * Menu lateral do Atendimento, na mesma ordem do atendimento da Arini
  * Negócios (pedido do Stenio, 01/12/2026): Caixa central, Minhas conversas,
  * Conversas (com as filas), Canais, Contatos, Agenda, Relatórios, Campanhas,
- * Macros, Agentes IA, Central de Ajuda e Configurações.
+ * Macros, Agentes IA, Central de Ajuda e Configurações. É o menu do painel
+ * "Atendimento" (área só de atendimento, separada do CRM completo).
  */
 export default function MenuAtendimento({ caixas, triagem, diretoria }: { caixas: Caixa[]; triagem: boolean; diretoria: boolean }) {
   const caminho = usePathname();
@@ -40,6 +41,7 @@ export default function MenuAtendimento({ caixas, triagem, diretoria }: { caixas
     { id: "minhas", href: "/admin/atendimento?caixa=minhas", rotulo: "Minhas conversas", icone: UserCheck, total: caixa("minhas")?.total, naoLidas: caixa("minhas")?.naoLidas },
   ];
   const resto: Item[] = [
+    { id: "chat", href: "/admin/atendimento/chat", rotulo: "Chat da equipe", icone: MessageCircle },
     ...(diretoria ? [{ id: "canais", href: "/admin/comercial/whatsapp/conexao", rotulo: "Canais", icone: Radio }] : []),
     { id: "contatos", href: "/admin/atendimento/contatos", rotulo: "Contatos", icone: Users },
     { id: "agenda", href: "/admin/agenda-setores", rotulo: "Agenda", icone: CalendarDays },
@@ -83,6 +85,16 @@ export default function MenuAtendimento({ caixas, triagem, diretoria }: { caixas
           {recolhido ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
         </button>
       </div>
+      {!recolhido && (
+        <div className="hidden space-y-1 pb-2 lg:block">
+          <Link href="/admin/escolher" className="flex items-center gap-2 rounded-lg border border-ouro/50 px-3 py-1.5 text-xs font-semibold text-ouro hover:bg-ouro/10">
+            <ArrowLeftRight className="size-3.5" /> Trocar painel
+          </Link>
+          <Link href="/admin/painel-crm" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-texto-2 hover:bg-superficie-2 hover:text-texto">
+            <Handshake className="size-3.5" /> Ir para o CRM
+          </Link>
+        </div>
+      )}
       {topo.map((i) => linha(i, true))}
       <div className="flex shrink-0 flex-col">
         <div className={"flex items-center rounded-lg text-sm " + (emFila ? "bg-verde/15 font-semibold text-texto" : "text-texto-2 hover:bg-superficie-2 hover:text-texto")}>

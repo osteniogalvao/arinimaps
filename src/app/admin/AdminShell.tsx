@@ -29,7 +29,7 @@ import { SETORES, type ItemMenu, type Setor, type SetorId } from "@/lib/setores"
 import Avatar from "@/components/shell/Avatar";
 import { useNaoLidosSuporte } from "@/components/suporte/useNaoLidos";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { ehTelaCrm, GRUPOS_CRM, menuCrm, type GrupoCrm, type Painel } from "@/lib/paineis";
+import { ehTelaAtendimento, ehTelaCrm, GRUPOS_CRM, menuCrm, type GrupoCrm, type Painel } from "@/lib/paineis";
 import { ArrowLeftRight, Archive, FileSignature } from "lucide-react";
 
 /**
@@ -216,7 +216,9 @@ export default function AdminShell({
   // o menu mostra só os setores do membro; a trava de verdade é no servidor
   // numa tela do CRM (o Atendimento, por exemplo, aberto por um aviso) o menu
   // é o do CRM, mesmo que a pessoa tenha escolhido o Sistema completo
-  const noCrm = painel === "crm" || ehTelaCrm(caminho);
+  const noCrm = painel === "crm" || painel === "atendimento" || ehTelaCrm(caminho);
+  // painel do Atendimento: o menu lateral é o do próprio atendimento (CascaAtendimento)
+  const noAtendimento = ehTelaAtendimento(caminho);
   // Sistema completo: as telas do CRM saem do menu (moram no painel do CRM);
   // setor que fica sem nenhuma tela além do painel e da equipe some do menu
   const semCrm = (itens: ItemMenu[]) => itens.filter((i) => !ehTelaCrm(i.href));
@@ -246,8 +248,8 @@ export default function AdminShell({
   const grupoAtual = GRUPOS.find((g) => g.itens.some((i) => i.href === maisEspecifico?.href));
   const setorAtual = grupoAtual && grupoAtual.id !== "geral" ? meusSetores.find((st) => st.id === grupoAtual.id) ?? null : null;
 
-  const titulo = maisEspecifico?.rotulo ?? "Central Arini";
-  const TituloIcone = (maisEspecifico && (ICONE_ITEM[maisEspecifico.href] ?? (setorAtual && aceso(mesaDoSetor(setorAtual.id)) ? ICONE_SETOR[setorAtual.id] : undefined))) || LayoutGrid;
+  const titulo = noAtendimento ? "Atendimento" : maisEspecifico?.rotulo ?? "Central Arini";
+  const TituloIcone = noAtendimento ? Inbox : (maisEspecifico && (ICONE_ITEM[maisEspecifico.href] ?? (setorAtual && aceso(mesaDoSetor(setorAtual.id)) ? ICONE_SETOR[setorAtual.id] : undefined))) || LayoutGrid;
   // Menu como no CRM da Arini Negócios: as telas do setor ficam direto no
   // menu lateral, sem abas no topo nem "Mais" (áudio do Carlos, 25/11/2026:
   // "tá muito bagunçada a visualização, o modo operacional").
@@ -306,6 +308,11 @@ export default function AdminShell({
   const navegacaoCrm = (
     <div className="space-y-0.5">
       {trocarPainel}
+      {/* atalho para o outro painel (o Atendimento é uma área só dele, como na Arini Negócios) */}
+      <Link href="/admin/atendimento" onClick={() => setAberto(false)}
+        className="mb-2 flex items-center gap-3 rounded-full bg-verde px-3.5 py-2 text-[0.92rem] font-semibold text-white transition-colors hover:bg-verde/90">
+        <Inbox className="size-[18px] shrink-0" /> <span className="truncate">Ir para o Atendimento</span>
+      </Link>
       {GRUPOS_CRM.map((g) => {
         const itens = menuDoCrmAgrupado.filter((i) => i.grupo === g.id);
         if (!itens.length) return null;
@@ -431,7 +438,7 @@ export default function AdminShell({
 
   return (
     <div className="min-h-screen bg-fundo flex">
-      <aside className="lp-escuro lp-malha-escura hidden lg:flex w-[264px] shrink-0 flex-col sticky top-0 h-screen">
+      <aside className={"lp-escuro lp-malha-escura hidden w-[264px] shrink-0 flex-col sticky top-0 h-screen " + (noAtendimento ? "" : "lg:flex")}>
         <div className="px-5 h-[72px] flex items-center border-b border-linha-forte/60">{marca}</div>
         <nav className="flex-1 overflow-y-auto px-3 py-3" aria-label="Menu da Central" data-tour="menu-central">{navegacao}</nav>
         {rodape}
@@ -458,7 +465,7 @@ export default function AdminShell({
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 h-16 lg:h-[72px] shrink-0 border-b border-linha bg-superficie flex items-center gap-3 px-4 md:px-8">
           <button type="button" onClick={() => setAberto(true)} aria-label="Abrir menu"
-            className="lg:hidden grid size-10 place-items-center rounded-lg text-texto-2 hover:text-texto hover:bg-superficie-2 transition-colors">
+            className={(noAtendimento ? "hidden " : "lg:hidden ") + "grid size-10 place-items-center rounded-lg text-texto-2 hover:text-texto hover:bg-superficie-2 transition-colors"}>
             <Menu className="size-5" />
           </button>
           <div className="flex items-center gap-3 min-w-0">
@@ -467,7 +474,7 @@ export default function AdminShell({
             </span>
             <div className="min-w-0">
               <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-texto-2 min-w-0">
-                <span className="shrink-0">{noCrm ? "CRM Arini Brasil" : "Central Arini"}</span>
+                <span className="shrink-0">{noAtendimento ? "Arini Brasil" : noCrm ? "CRM Arini Brasil" : "Central Arini"}</span>
                 {grupoAtual && grupoAtual.id !== "geral" && (
                   <><ChevronRight className="size-3 shrink-0" /><span className="text-ouro truncate">{grupoAtual.titulo}</span></>
                 )}
@@ -499,7 +506,7 @@ export default function AdminShell({
           </div>
         </header>
         <main className="flex-1 min-w-0">
-          <div className="mx-auto w-full max-w-[1280px] px-5 py-8 md:px-8 md:py-10">{children}</div>
+          <div className={noAtendimento ? "w-full px-3 py-4 md:px-5 md:py-5" : "mx-auto w-full max-w-[1280px] px-5 py-8 md:px-8 md:py-10"}>{children}</div>
         </main>
       </div>
     </div>
