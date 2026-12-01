@@ -16,9 +16,12 @@ import { validarHorario, type HorarioSetor } from "@/lib/atendimento-horario";
  *   { acao: "prazo", minutos }
  *   { acao: "horario", setor, dias, inicio, fim, prazo_minutos, mensagem_fora }   (0171)
  *   { acao: "remover_horario", setor } · { acao: "chat_site", ativo }             (0171)
+ *   { acao: "crm_automatico", ativo }                                              (0183)
  */
 class Erro extends Error { constructor(public msg: string, public status = 400) { super(msg); } }
 const UUID = /^[0-9a-f-]{36}$/i;
+// "setor" e "ari" (0170); localizacao, cotacao e safra (0183)
+const ACOES_OPCAO = ["setor", "ari", "localizacao", "cotacao", "safra"];
 const txt = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 const setorOuNulo = (v: unknown) => {
   const s = String(v ?? "");
@@ -59,16 +62,24 @@ export async function POST(request: Request) {
         break;
       }
       case "opcao": {
-        const chave = txt(b.chave, 3).toLowerCase();
+        let chave = txt(b.chave, 3).toLowerCase();
         const rotulo = txt(b.rotulo, 120);
+        // opção nova sem tecla: a próxima livre (1 a 9), como o Carlos esperava ao "adicionar ramal"
+        if (!chave && !b.id && rotulo) {
+          const { data: usadas } = await admin.from("atendimento_menu_opcoes").select("chave");
+          const ocupadas = new Set((usadas ?? []).map((o) => String(o.chave)));
+          chave = ["1", "2", "3", "4", "5", "6", "7", "8", "9"].find((k) => !ocupadas.has(k)) ?? "";
+          if (!chave) throw new Erro("As teclas de 1 a 9 já estão em uso. Digite outra tecla (ex.: 10).");
+        }
         if (!/^\w{1,3}$/.test(chave) || !rotulo) throw new Erro("Informe a tecla (1 a 3 caracteres) e o texto da opção.");
         const responsavel = b.responsavel && UUID.test(String(b.responsavel)) ? String(b.responsavel) : null;
         const linha = {
           chave, rotulo, setor: setorOuNulo(b.setor), responsavel, etiqueta: txt(b.etiqueta, 30).toLowerCase() || null,
           confirmacao: txt(b.confirmacao, 1000) || null, ordem: int(b.ordem, 0, 99, 0), ativo: b.ativo !== false,
-          ...(b.acao_opcao === "ari" || b.acao_opcao === "setor" ? { acao: b.acao_opcao } : {}),
+          ...(ACOES_OPCAO.includes(String(b.acao_opcao)) ? { acao: String(b.acao_opcao) } : {}),
         };
-        if (linha.acao === "ari") { linha.setor = null; linha.responsavel = null; }
+        // Ari e autoatendimento respondem sozinhos: não encaminham a setor nem a pessoa
+        if (linha.acao && linha.acao !== "setor") { linha.setor = null; linha.responsavel = null; }
         // duas opções ativas com o mesmo texto confundem o cliente (0 e 9 iguais no menu, 27/11)
         if (linha.ativo) {
           const { data: outras } = await admin.from("atendimento_menu_opcoes").select("id, chave, rotulo").eq("ativo", true);
@@ -129,6 +140,9 @@ export async function POST(request: Request) {
         conferir(await admin.from("atendimento_setores_horario").delete().eq("setor", setor));
         break;
       }
+      case "crm_automatico":
+        conferir(await admin.from("settings").upsert({ chave: "atendimento_crm_automatico", valor: b.ativo === true, updated_at: new Date().toISOString() }));
+        break;
       case "chat_site":
         conferir(await admin.from("settings").upsert({ chave: "atendimento_chat_site", valor: b.ativo === true, updated_at: new Date().toISOString() }));
         break;

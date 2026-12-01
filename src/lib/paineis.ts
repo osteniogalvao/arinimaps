@@ -45,6 +45,11 @@ export const MENU_CRM: ItemCrm[] = [
   { href: "/admin/leads", rotulo: "Leads", setores: ["comercial"] },
   { href: "/admin/funil", rotulo: "Funil de leads", setores: ["comercial"] },
   { href: "/admin/atendimento", rotulo: "Atendimento", setores: [] },
+  // áudio do Carlos, 01/12/2026: não achava onde configurar o menu do WhatsApp
+  { href: "/admin/atendimento/configurar", rotulo: "Menu do WhatsApp", setores: ["diretoria"] },
+  // áudio do Carlos, 01/12/2026: cada setor com o seu CRM, delegar e receber automático
+  { href: "/admin/crm", rotulo: "CRMs dos setores", setores: [] },
+  { href: "/admin/tarefas", rotulo: "Tarefas", setores: [] },
   { href: "/admin/agenda", rotulo: "Agenda", setores: ["comercial"] },
   { href: "/admin/financeiro/imovel", rotulo: "Financ. Imóvel", setores: ["financeiro"] },
   { href: "/admin/financeiro", rotulo: "Financ. Empresa", setores: ["financeiro"] },
@@ -62,10 +67,11 @@ export const MENU_CRM: ItemCrm[] = [
 
 /**
  * Telas que moram no CRM: somem do menu do Sistema completo. Chat da equipe,
- * ponto e notificações são de todos e ficam nos dois painéis.
+ * ponto, notificações, tarefas e os CRMs dos setores são de todos e ficam nos
+ * dois painéis.
  */
 export const TELAS_CRM = new Set(
-  MENU_CRM.map((i) => i.href).filter((h) => !["/admin/chat", "/admin/ponto", "/admin/notificacoes"].includes(h))
+  MENU_CRM.map((i) => i.href).filter((h) => !["/admin/chat", "/admin/ponto", "/admin/notificacoes", "/admin/crm", "/admin/tarefas"].includes(h))
 );
 
 /**

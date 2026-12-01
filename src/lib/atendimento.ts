@@ -9,6 +9,7 @@ import { after } from "next/server";
 import { ariLigada, buscaClaraDeImovel, codigoNoTexto, pedeHumano, responderComAri } from "@/lib/atendimento-ari";
 import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL } from "@/lib/atendimento-rotulos";
 import { dentroDoHorario, type HorarioSetor } from "@/lib/atendimento-horario";
+import { pedidoAtendimento, respostaAtendimento } from "@/lib/rural/atendimento-whatsapp";
 export { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, SETORES_ATENDIMENTO, STATUS_LABEL } from "@/lib/atendimento-rotulos";
 
 /**
@@ -117,7 +118,15 @@ type Menu = {
   max_tentativas: number; setor_escape: string | null; expira_minutos: number; reenviar_apos_horas: number;
   ari_ativo?: boolean; ari_limite_dia?: number;
 };
-type Opcao = { id: string; ordem: number; chave: string; rotulo: string; setor: string | null; responsavel: string | null; etiqueta: string | null; confirmacao: string | null; ativo: boolean; acao?: "setor" | "ari" };
+type Opcao = { id: string; ordem: number; chave: string; rotulo: string; setor: string | null; responsavel: string | null; etiqueta: string | null; confirmacao: string | null; ativo: boolean; acao?: AcaoOpcao };
+
+/**
+ * O que a opção do menu faz: encaminhar a um setor (padrão), abrir a Ari ou,
+ * desde a 0183 (áudio do Carlos, 01/12/2026), um AUTOATENDIMENTO: pedir a
+ * localização da área, responder a cotação ou a safra na hora.
+ */
+export type AcaoOpcao = "setor" | "ari" | "localizacao" | "cotacao" | "safra";
+export const AUTOATENDIMENTO: AcaoOpcao[] = ["localizacao", "cotacao", "safra"];
 
 export async function lerMenu() {
   const admin = supabaseAdmin();
@@ -225,6 +234,7 @@ async function encaminhar(c: Conversa, setor: string | null, responsavel: string
   await supabaseAdmin().from("atendimento_conversas").update(mud).eq("id", c.id);
   await eventoAtendimento({ conversa_id: c.id, acao, texto, autor, de_setor: c.setor, para_setor: setor, de_user: c.responsavel, para_user: responsavel });
   Object.assign(c, mud);
+  if (setor) await crmAutomatico(c.id);
   if (responsavel && responsavel !== autor) {
     await notificar(responsavel, "atencao", `Atendimento ${c.codigo} com você`, `${c.nome || contatoRotulo(c.telefone)}: ${c.ultimo_texto ?? ""}`.slice(0, 200), `/admin/atendimento?conversa=${c.id}`);
   } else if (!responsavel && !autor) {
@@ -378,6 +388,10 @@ export async function entradaAtendimento(p: {
     const texto = variaveis(base, c.nome, setor) + (fora && aviso ? `\n\n${aviso}` : "");
     await enviarDoRobo(c, texto, p.canal);
   };
+  if (escolha && AUTOATENDIMENTO.includes(escolha.acao ?? "setor")) {
+    await autoatendimento(c, escolha, p.canal);
+    return true;
+  }
   if (escolha?.acao === "ari" && await ariLigada(menu)) {
     await conversaComAri(c, p, menu, true, escolha.confirmacao || "Me conte o que você procura: tipo, cidade, tamanho e faixa de valor. Para falar com um corretor, responda *0*.");
     return true;
@@ -490,5 +504,57 @@ export async function saidaAtendimento(telefone: string, mensagemId: string, tex
     return c.id as string;
   } catch {
     return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Autoatendimento pelo menu (0183, áudio do Carlos de 01/12/2026)
+// ---------------------------------------------------------------------------
+const VOLTAR_AO_MENU = "Para ver as opções de novo, responda *menu*. Para falar com a equipe, escolha a opção do atendente.";
+
+/**
+ * Opção de autoatendimento escolhida no menu. A conversa continua no menu
+ * (o cliente pode escolher outra opção em seguida) e não vai para fila nenhuma.
+ *  · localizacao: pede a localização; quando ela chega, o autosserviço do
+ *    WhatsApp (lib/whatsapp/receber.ts) responde com a consulta da área;
+ *  · cotacao / safra: responde na hora. O produto vem do texto da opção
+ *    ("Cotação do boi gordo", "Cotação do milho"); sem produto, os destaques.
+ */
+async function autoatendimento(c: Conversa, escolha: Opcao, canal?: string) {
+  const agora = new Date().toISOString();
+  await supabaseAdmin().from("atendimento_conversas")
+    .update({ menu_enviado_em: agora, menu_tentativas: 0, menu_respondido_em: null, ultima_saida_em: agora }).eq("id", c.id);
+  await eventoAtendimento({ conversa_id: c.id, acao: "automatica", texto: `Cliente escolheu "${escolha.chave} - ${escolha.rotulo}" (autoatendimento).` });
+  if (escolha.acao === "localizacao") {
+    const whatsapp = !contatoSocial(c.telefone);
+    const padrao = whatsapp
+      ? "Envie a localização da área: toque no clipe 📎, escolha *Localização* e marque o ponto da propriedade. Se preferir, mande *CONSULTAR CAR* e o código do CAR.\n\nEu respondo com a consulta da área (CAR, tamanho e município)."
+      : "Mande *CONSULTAR CAR* e o código do CAR da área (ex.: CONSULTAR CAR MG-3134400-...). Eu respondo com a consulta da área.";
+    await enviarDoRobo(c, `${escolha.confirmacao?.trim() || padrao}\n\n${VOLTAR_AO_MENU}`, canal);
+    return;
+  }
+  const tipo = escolha.acao === "safra" ? "safra" : "cotacao";
+  const doTexto = pedidoAtendimento({ type: "text", text: { body: escolha.rotulo } });
+  let termo = doTexto && (doTexto.tipo === "cotacao" || doTexto.tipo === "safra") ? doTexto.termo : null;
+  if (termo && /^(conab|safras?|cotac[aã]o|cotac[oõ]es)$/i.test(termo)) termo = null;
+  if (tipo === "cotacao" && !doTexto && /\bboi\b|arroba/i.test(escolha.rotulo)) termo = "boi gordo";
+  const r = await respostaAtendimento({ tipo, termo }, c.telefone).catch(() => null);
+  const texto = r?.texto?.trim() || "Não consegui buscar agora. Tente de novo em alguns minutos.";
+  await enviarDoRobo(c, `${escolha.confirmacao?.trim() ? escolha.confirmacao.trim() + "\n\n" : ""}${texto}\n\n${VOLTAR_AO_MENU}`, canal);
+}
+
+// ---------------------------------------------------------------------------
+// CRM do setor (0183): conversa que chega a um setor vira item no funil
+// "Atendimento" dele, para delegar e acompanhar. Liga/desliga nas Configurações.
+// ---------------------------------------------------------------------------
+export async function crmAutomatico(conversaId: string) {
+  try {
+    const admin = supabaseAdmin();
+    const { data: cfg } = await admin.from("settings").select("valor").eq("chave", "atendimento_crm_automatico").maybeSingle();
+    if (!cfg || cfg.valor !== true) return; // sem a 0183 a chave não existe: não faz nada
+    const { error } = await admin.rpc("fn_atendimento_crm_automatico", { p_conversa: conversaId });
+    if (error) console.error("atendimento: CRM automático", error.message);
+  } catch (e) {
+    console.error("atendimento: CRM automático", e instanceof Error ? e.message : e);
   }
 }
