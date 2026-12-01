@@ -52,7 +52,8 @@ export type ResultadoDxf = {
   layersCad: number;
   bbox: [number, number, number, number];
   centro: [number, number];
-  zona: number | "graus";
+  /** "local": desenho sem georreferência, posto no ponto marcado no mapa (Carlos, 30/11/2026) */
+  zona: number | "graus" | "local";
   diagnostico: {
     entidadesLidas: number;
     porTipo: Record<string, number>;
@@ -246,7 +247,15 @@ function tesselarArco(cx: number, cy: number, r: number, a0: number, a1: number)
 
 export async function converterDxf(
   stream: ReadableStream<Uint8Array>,
-  zonaForcada?: number
+  zonaForcada?: number,
+  /**
+   * Ponto [lng, lat] marcado no mapa no envio (áudio do Carlos, 30/11/2026:
+   * "marco o ponto e, quando publico, a cartografia vai direto naquele ponto").
+   * Só muda a leitura do desenho em coordenada LOCAL do CAD, que antes era
+   * recusado: o centro dele (mediana) cai no ponto, em metros. Desenho já
+   * georreferenciado é levado ao ponto depois, por ancorarPlanta.
+   */
+  ancora?: [number, number]
 ): Promise<ResultadoDxf> {
   const inicio = Date.now();
 
@@ -514,7 +523,7 @@ export async function converterDxf(
     if (ix.length >= 20 && parcelaTerreno >= 0.05) { medX = mediana(ix); medY = mediana(iy); }
   }
 
-  let zona: number | "graus";
+  let zona: number | "graus" | "local";
   let transformar: (p: [number, number]) => [number, number];
   let plausivel: (p: [number, number]) => boolean;
 
@@ -535,11 +544,18 @@ export async function converterDxf(
     // 150 km da mediana: uma planta urbana não passa disso; o que passa é lixo
     plausivel = (p) =>
       ehUtmPlausivel(p[0], p[1]) && Math.abs(p[0] - medX) < 150_000 && Math.abs(p[1] - medY) < 150_000;
+  } else if (ancora && ehGrausBrasil(ancora[0], ancora[1])) {
+    // coordenada local do CAD, em metros: o centro do desenho vai ao ponto marcado
+    zona = "local";
+    const porGrauLng = 111_320 * Math.cos((ancora[1] * Math.PI) / 180), porGrauLat = 110_540;
+    const [aLng, aLat] = ancora, cx = medX, cy = medY;
+    transformar = (p) => [aLng + (p[0] - cx) / porGrauLng, aLat + (p[1] - cy) / porGrauLat];
+    plausivel = (p) => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0] - cx) < 150_000 && Math.abs(p[1] - cy) < 150_000;
   } else {
     throw new ErroDxf(
       "O desenho não está em coordenadas de terreno.",
       `A mediana das coordenadas é X ${medX.toLocaleString("pt-BR", { maximumFractionDigits: 0 })} / Y ${medY.toLocaleString("pt-BR", { maximumFractionDigits: 0 })} — fora de UTM (100.000 a 900.000 / 6 a 10 milhões) e fora de graus.`,
-      "O arquivo provavelmente está em coordenadas locais do CAD. Georreferencie o desenho (ou use a planta original georreferenciada) e exporte o DXF de novo. Se no CAD o desenho aparece nas coordenadas certas, confira se ele está no Model (e não só no Layout) e se não foi exportado com ponto-base deslocado.",
+      "O arquivo provavelmente está em coordenadas locais do CAD. Marque no mapa, no envio, o ponto onde a planta fica (ela é publicada ali e o ajuste fino é feito em Calibrar), ou georreferencie o desenho (ou use a planta original georreferenciada) e exporte o DXF de novo. Se no CAD o desenho aparece nas coordenadas certas, confira se ele está no Model (e não só no Layout) e se não foi exportado com ponto-base deslocado.",
       { medianaX: medianaOriginal.x, medianaY: medianaOriginal.y, geometrias: saida.length, entidadesDaFolha, porTipo }
     );
   }

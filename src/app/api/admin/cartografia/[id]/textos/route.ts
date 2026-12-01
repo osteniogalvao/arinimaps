@@ -5,6 +5,7 @@ import { ator, temSetor } from "@/lib/authz";
 import { falha, falhaBanco } from "@/lib/erros";
 import { conferirOrigem, respostaOrigemNegada } from "@/lib/seguranca/origem";
 import { converterDxf, ErroDxf } from "@/lib/geo/dxf";
+import { deslocarPlanta } from "@/lib/geo/ancorar";
 import { CorpoMuitoGrande, limitarFluxo } from "@/lib/seguranca/corpo-limitado";
 import { resumoTextos, salvarTextosPlanta } from "@/lib/cartografia/textosPlanta";
 
@@ -39,10 +40,16 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/carto
   if (!camada || camada.tipo !== "vector") return falha(404, "planta_nao_encontrada", "Planta vetorial não encontrada.");
 
   // mesma zona UTM que a planta usou, para o texto cair onde a linha caiu
-  const zonaPlanta = Number((camada.diagnostico as { zona?: unknown } | null)?.zona);
+  const diag = camada.diagnostico as { zona?: unknown; ancora?: unknown; deslocamento_graus?: unknown } | null;
+  const zonaPlanta = Number(diag?.zona);
+  // planta publicada no ponto marcado no mapa (30/11): mesma leitura, mesmo deslocamento
+  const par = (v: unknown): [number, number] | undefined =>
+    Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number" && Number.isFinite(n)) ? [v[0], v[1]] : undefined;
+  const ancora = par(diag?.ancora), deslocamento = par(diag?.deslocamento_graus);
   let convertido;
   try {
-    convertido = await converterDxf(limitarFluxo(request.body, LIMITE_MB * MB), Number.isFinite(zonaPlanta) ? zonaPlanta : undefined);
+    convertido = await converterDxf(limitarFluxo(request.body, LIMITE_MB * MB), Number.isFinite(zonaPlanta) ? zonaPlanta : undefined, ancora);
+    if (deslocamento) deslocarPlanta(convertido, deslocamento);
   } catch (e) {
     if (e instanceof CorpoMuitoGrande) return falha(413, "arquivo_grande", `O DXF passa do limite de ${LIMITE_MB} MB.`);
     if (e instanceof ErroDxf) return falha(400, "dxf_ilegivel", e.message, { motivo: e.motivo, solucao: e.solucao });
