@@ -20,7 +20,7 @@ import {
   FileUp, Flag, GitCompareArrows, Handshake, Headset, History, KeyRound, Landmark, Layers, LayoutDashboard,
   LayoutGrid, ListChecks, LogOut, Map as IconeMapa, Megaphone, Menu, Package, Percent, Receipt, Scale, SearchX,
   Settings, Shield, ShieldCheck, UserCheck, UserRound, Users, UsersRound, Wallet, X, Bot, Shuffle, Trophy,
-  CalendarDays, Contact, Settings2, MessagesSquare, MessageCircle, ListOrdered, Banknote, KeySquare, Workflow,
+  CalendarDays, Contact, Settings2, Inbox, MessagesSquare, MessageCircle, ListOrdered, Banknote, KeySquare, Workflow,
 } from "lucide-react";
 import { Logo } from "@/components/shell/AppShell";
 import BotaoTema from "@/components/shell/BotaoTema";
@@ -29,7 +29,7 @@ import { SETORES, type ItemMenu, type Setor, type SetorId } from "@/lib/setores"
 import Avatar from "@/components/shell/Avatar";
 import { useNaoLidosSuporte } from "@/components/suporte/useNaoLidos";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { ehTelaCrm, menuCrm, type Painel } from "@/lib/paineis";
+import { ehTelaCrm, GRUPOS_CRM, menuCrm, type GrupoCrm, type Painel } from "@/lib/paineis";
 import { ArrowLeftRight, Archive, FileSignature } from "lucide-react";
 
 /**
@@ -223,11 +223,12 @@ export default function AdminShell({
   const telasSistema = (st: Setor) => telasDoSetor(st).filter((i) => !ehTelaCrm(i.href));
   const meusSetores = SETORES.filter((st) => setores.includes(st.id))
     .filter((st) => semCrm(st.itens).length > 0);
-  const menuDoCrm: ItemMenu[] = [
-    ...menuCrm(setores).map((i) => ({ href: i.href, rotulo: i.rotulo, icone: "" })),
+  const menuDoCrmAgrupado: (ItemMenu & { grupo: GrupoCrm })[] = [
+    ...menuCrm(setores).map((i) => ({ href: i.href, rotulo: i.rotulo, icone: "", grupo: i.grupo })),
     // gestor de setor: a equipe do setor no lugar de "Usuários" (que é da Diretoria)
-    ...(setores.includes("diretoria") ? [] : setores.slice(0, 1).map((id) => ({ href: equipeDoSetor(id), rotulo: "Equipe do setor", icone: "" }))),
+    ...(setores.includes("diretoria") ? [] : setores.slice(0, 1).map((id) => ({ href: equipeDoSetor(id), rotulo: "Equipe do setor", icone: "", grupo: "gestao" as GrupoCrm }))),
   ];
+  const menuDoCrm: ItemMenu[] = menuDoCrmAgrupado;
   const GRUPOS: Grupo[] = noCrm
     ? [{ id: "geral", titulo: "CRM Arini Brasil", itens: menuDoCrm }]
     : [
@@ -299,13 +300,22 @@ export default function AdminShell({
     "/admin/juridico": Scale, "/admin/financeiro": Wallet, "/admin/financeiro/alugueis": Landmark,
     "/admin/marketing/fluxo": Megaphone, "/admin/consulta-imoveis": Search,
     "/admin/financeiro/imovel": Receipt, "/admin/movimentacoes": History,
-    "/admin/crm-antigo": Archive,
+    "/admin/crm-antigo": Archive, "/admin/atendimento": Inbox, "/admin/atendimento/configurar": Settings2,
   };
   // Menu do CRM: lista curta e plana, como no CRM da Arini Negócios
   const navegacaoCrm = (
     <div className="space-y-0.5">
       {trocarPainel}
-      {menuDoCrm.map((i) => linkMenu(i, "c" + i.href, ICONE_CRM[i.href] ?? ICONE_ITEM[i.href] ?? (i.rotulo === "Equipe do setor" ? UsersRound : Circle), aceso(i.href)))}
+      {GRUPOS_CRM.map((g) => {
+        const itens = menuDoCrmAgrupado.filter((i) => i.grupo === g.id);
+        if (!itens.length) return null;
+        return (
+          <div key={"gc" + g.id} className={g.titulo ? "" : "pb-1"}>
+            {g.titulo && tituloBloco(g.titulo)}
+            {itens.map((i) => linkMenu(i, "c" + i.href, ICONE_CRM[i.href] ?? ICONE_ITEM[i.href] ?? (i.rotulo === "Equipe do setor" ? UsersRound : Circle), aceso(i.href)))}
+          </div>
+        );
+      })}
     </div>
   );
 
