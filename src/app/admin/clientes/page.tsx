@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Contact, Mail, Phone, Search } from "lucide-react";
+import { Contact, Mail, Phone, Plus, Search } from "lucide-react";
 import { exigirSetor } from "@/lib/setores-servidor";
 import { CabecalhoPagina, Etiqueta, Vazio } from "@/components/ui/Pagina";
 import { CAMPO_COMPACTO, TABELA, TABELA_CAIXA, TBODY, TD, TH, THEAD, TR, aba } from "@/components/admin/estilos";
@@ -31,7 +31,8 @@ export default async function Clientes({ searchParams }: PageProps<"/admin/clien
   return (
     <div className="max-w-6xl space-y-6">
       <CabecalhoPagina eyebrow="Comercial" titulo="Carteira de clientes"
-        subtitulo="Cada cliente reúne todas as oportunidades dele (mesmo telefone ou e-mail). Quem volta pelo site cai na mesma ficha e, com a carteira ligada no rodízio, com o mesmo corretor." />
+        subtitulo="Cada cliente reúne todas as oportunidades dele (mesmo telefone ou e-mail). Quem volta pelo site cai na mesma ficha e, com a carteira ligada no rodízio, com o mesmo corretor."
+        acoes={<Link href="/admin/leads/novo" className="btn-ouro inline-flex items-center gap-2 px-5 py-2.5 text-sm"><Plus className="size-4" /> Novo cliente</Link>} />
       <div className="flex flex-wrap items-center gap-2">
         <Link href={href({ meus: "", ativos: "" })} className={aba(!meus && !ativos)}>Todos ({clientes.length})</Link>
         <Link href={href({ meus: "1" })} className={aba(meus)}>Minha carteira</Link>

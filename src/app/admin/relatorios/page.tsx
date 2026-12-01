@@ -8,6 +8,50 @@ import {
 import { CabecalhoPagina, Estatistica } from "@/components/ui/Pagina";
 import { Secao } from "@/components/admin/Painel";
 import { lerEmLotes } from "@/lib/supabase/lotes";
+import Link from "next/link";
+import { CAMPO_COMPACTO } from "@/components/admin/estilos";
+import { dataBR } from "@/components/admin/Painel";
+
+const DATA = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Relatório financeiro por período (tela "Relatórios" do CRM da Arini
+ * Negócios): entradas e saídas pagas vêm dos lançamentos, despesas previstas
+ * são as aprovadas ou pendentes que vencem no período, fechamentos são as
+ * vendas registradas, e os gastos saem agrupados por centro de custo.
+ */
+async function lerPeriodo(de: string, ate: string) {
+  const admin = supabaseAdmin();
+  const [lanc, previstas, vendas] = await Promise.all([
+    lerEmLotes<{ valor: number; natureza: string; centro: { nome: string } | null }>((i, f) =>
+      admin.from("lancamentos_contabeis").select("valor, natureza, centro:centros_custo(nome)")
+        .eq("estornado", false).gte("data", de).lte("data", ate).order("id").range(i, f) as never, { maximo: Infinity }),
+    lerEmLotes<{ valor: number }>((i, f) =>
+      admin.from("despesas").select("valor").in("status", ["pendente", "aprovada"])
+        .gte("vencimento", de).lte("vencimento", ate).order("id").range(i, f) as never, { maximo: Infinity }),
+    lerEmLotes<{ valor_final: number }>((i, f) =>
+      admin.from("vendas_oficiais").select("valor_final").gte("data_venda", de).lte("data_venda", ate).order("id").range(i, f) as never, { maximo: Infinity }),
+  ]);
+  const erro = !!(lanc.error || previstas.error || vendas.error);
+  let entradas = 0, saidas = 0;
+  const porCentro = new Map<string, number>();
+  for (const l of lanc.data) {
+    const v = Number(l.valor ?? 0);
+    if (l.natureza === "entrada") entradas += v;
+    else if (l.natureza === "saida") {
+      saidas += v;
+      const nome = l.centro?.nome ?? "Sem centro de custo";
+      porCentro.set(nome, (porCentro.get(nome) ?? 0) + v);
+    }
+  }
+  return {
+    erro, entradas, saidas, saldo: entradas - saidas,
+    previstas: previstas.data.reduce((s, d) => s + Number(d.valor ?? 0), 0),
+    fechamentos: vendas.data.length,
+    volume: vendas.data.reduce((s, v) => s + Number(v.valor_final ?? 0), 0),
+    porCentro: [...porCentro.entries()].sort((a, b) => b[1] - a[1]),
+  };
+}
 
 type Kpis = {
   oportunidades_por_etapa: Record<string, number>;
@@ -53,9 +97,13 @@ async function lerKpis(): Promise<Kpis> {
   };
 }
 
-export default async function AdminRelatorios() {
+export default async function AdminRelatorios({ searchParams }: PageProps<"/admin/relatorios">) {
   await exigirSetor("diretoria");
-  const kpis = await lerKpis();
+  const sp = await searchParams;
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const de = typeof sp.de === "string" && DATA.test(sp.de) ? sp.de : hoje.slice(0, 8) + "01";
+  const ate = typeof sp.ate === "string" && DATA.test(sp.ate) ? sp.ate : hoje;
+  const [kpis, per] = await Promise.all([lerKpis(), lerPeriodo(de, ate)]);
 
   const porEtapa = new Map<string, number>(Object.entries(kpis.oportunidades_por_etapa).map(([k, v]) => [k, Number(v)]));
   const totalOpps = [...porEtapa.values()].reduce((s, n) => s + n, 0);
@@ -74,7 +122,41 @@ export default async function AdminRelatorios() {
   return (
     <div className="space-y-10 md:space-y-12">
       <CabecalhoPagina eyebrow="Diretoria" titulo="Relatórios"
-        subtitulo="Indicadores gerais da empresa: funil, vendas, comissões e mensalidades." />
+        subtitulo="Relatório financeiro por período e indicadores gerais da empresa: funil, vendas, comissões e mensalidades." />
+
+      <Secao titulo="Relatório financeiro do período">
+        <div className="space-y-4">
+          <form className="cartao flex flex-wrap items-end gap-3 p-4 text-sm">
+            <label className="text-xs text-texto-2">De<input type="date" name="de" defaultValue={de} className={CAMPO_COMPACTO + " mt-1 block"} /></label>
+            <label className="text-xs text-texto-2">Até<input type="date" name="ate" defaultValue={ate} className={CAMPO_COMPACTO + " mt-1 block"} /></label>
+            <button className="btn-verde px-4 py-2">Gerar relatório</button>
+            <Link href="?" className="px-2 py-2 text-texto-2 hover:text-texto">Mês atual</Link>
+            <span className="ml-auto text-texto-2">Período: <strong className="text-texto">{dataBR(de)} a {dataBR(ate)}</strong></span>
+          </form>
+          {per.erro && <p className="cartao p-4 text-sm text-alerta" role="alert">Parte dos dados do período não carregou. Tente de novo.</p>}
+          <div className="grid gap-4 grid-cols-2 lg:grid-cols-5">
+            {[
+              { l: "Entradas", v: formatBRL(per.entradas), i: TrendingUp },
+              { l: "Saídas (pagas)", v: formatBRL(per.saidas), i: TrendingDown },
+              { l: "Saldo do período", v: formatBRL(per.saldo), i: Wallet },
+              { l: "Despesas previstas", v: formatBRL(per.previstas), i: Hourglass },
+              { l: `Fechamentos (${per.fechamentos})`, v: formatBRL(per.volume), i: CircleDollarSign },
+            ].map((c) => (
+              <Estatistica key={c.l} icone={c.i} valor={<span className="tabular-nums text-[1.4rem] md:text-2xl">{c.v}</span>} rotulo={c.l} />
+            ))}
+          </div>
+          <div className="cartao p-6 text-[0.95rem]">
+            <p className="mb-2 font-semibold text-texto">Gastos por tipo (centro de custo)</p>
+            {per.porCentro.map(([nome, v]) => (
+              <p key={nome} className="flex justify-between gap-3 border-b border-linha py-2.5 last:border-0">
+                <span className="text-texto-2">{nome}</span>
+                <span className="font-semibold tabular-nums text-texto">{formatBRL(v)}</span>
+              </p>
+            ))}
+            {!per.porCentro.length && <p className="py-4 text-center text-texto-2">Sem gastos pagos no período.</p>}
+          </div>
+        </div>
+      </Secao>
 
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         {[

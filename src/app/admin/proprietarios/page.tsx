@@ -52,7 +52,7 @@ export default async function Proprietarios({ searchParams }: PageProps<"/admin/
   return (
     <div className="space-y-6">
       <CabecalhoPagina eyebrow="Operações" titulo="Proprietários"
-        subtitulo="Donos de imóveis cadastrados, com contato, situação do cadastro e imóveis. Clique na linha para ver os imóveis." />
+        subtitulo="Donos de imóveis cadastrados, com contato, situação do cadastro e imóveis. Clique na linha para abrir a ficha." />
       <Resumo itens={[
         { rotulo: "Total", valor: count ?? lista.length },
         { rotulo: "Liberados", valor: ativos ?? 0, tom: "verde" },
@@ -72,7 +72,7 @@ export default async function Proprietarios({ searchParams }: PageProps<"/admin/
               {lista.map((d) => {
                 const c = porDono.get(d.id) ?? { total: 0, ativos: 0 };
                 return (
-                  <LinhaLink key={d.id} href={`/admin/imoveis?filtro=ativos&dono=${d.id}`} rotulo={`Imóveis de ${d.profile?.nome ?? "proprietário"}`} className={TR}>
+                  <LinhaLink key={d.id} href={`/admin/proprietarios/${d.id}`} rotulo={`Ficha de ${d.profile?.nome ?? "proprietário"}`} className={TR}>
                     <td className="px-4 py-3.5 font-medium text-texto">{d.profile?.nome || "Sem nome"}</td>
                     <td className="px-4 py-3.5 whitespace-nowrap">
                       {d.profile?.telefone
