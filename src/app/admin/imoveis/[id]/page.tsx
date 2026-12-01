@@ -11,6 +11,7 @@ import { formatBRL, formatArea, STATUS_LABEL, plural } from "@/lib/format";
 import MiniMapa from "@/components/map/MiniMapa";
 import DecisaoBotoes from "./DecisaoBotoes";
 import MarcarVendido from "./MarcarVendido";
+import PontoViraLote from "./PontoViraLote";
 import PainelFluxoImovel from "@/components/fluxo-imovel/PainelFluxoImovel";
 import RevisaoBotoes from "./RevisaoBotoes";
 import MatriculaAdmin from "./MatriculaAdmin";
@@ -333,6 +334,13 @@ export default async function AnaliseImovel
           status={p.status}
           className="h-80 md:h-96 w-full rounded-[1.25rem] overflow-hidden border border-linha"
         />
+      )}
+
+      {/* áudio do Carlos (28/11/2026 09h17): anúncio urbano salvo como ponto vira o lote inteiro */}
+      {p.tipo === "urbano" && (geoJson as GeoJSON.Geometry | null)?.type === "Point" && (decide || eu.role === "admin_central" || eu.setores.includes("cartografia")) && (
+        <Bloco titulo="Divisa do lote" subtitulo="Este anúncio aparece no mapa só como um ponto. Escolha o lote da planta para mostrar o terreno inteiro.">
+          <PontoViraLote propertyId={p.id} />
+        </Bloco>
       )}
 
       {!!media?.length && (
