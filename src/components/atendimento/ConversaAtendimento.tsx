@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronRight, Hand, Lock, Mic, Paperclip, Search, Send, Square, Trash2, X, Zap } from "lucide-react";
+import { AlarmClock, AlarmClockOff, ArrowLeft, Check, ChevronRight, Hand, Lock, Mic, Paperclip, Search, Send, Square, Trash2, X, Zap } from "lucide-react";
 import type { Macro } from "@/lib/atendimento-macros";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
 import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, STATUS_LABEL } from "@/lib/atendimento-rotulos";
@@ -15,6 +15,7 @@ type Dados = {
   conversa: {
     id: string; codigo: string; telefone: string; nome: string | null; perfil_tipo: string | null; setor: string | null; responsavel: string | null;
     status: string; etiquetas: string[]; opportunity_id: string | null; crm_item_id: string | null; created_at: string;
+    adiada_ate?: string | null; adiada_em?: string | null; ultima_entrada_em?: string | null;
   };
   papel: string; eu: string; configurado: boolean;
   mensagens: Msg[]; eventos: Ev[]; equipe: Pessoa[];
@@ -30,8 +31,13 @@ type Dados = {
 const ACAO: Record<string, string> = {
   criada: "Conversa criada", menu: "Menu automático", reconhecida: "Reconhecido pelo telefone", triagem: "Triagem",
   transferencia: "Transferência", assumir: "Assumiu", devolver: "Devolvido", resolver: "Status", reabrir: "Reaberta",
-  nota: "Nota interna", etiquetas: "Etiquetas", lead: "Lead", crm: "CRM do setor", automatica: "Automação",
+  nota: "Nota interna", etiquetas: "Etiquetas", adiar: "Adiamento", lead: "Lead", crm: "CRM do setor", automatica: "Automação",
 };
+/** Atalhos do "Adiar": daqui a 1 hora, amanhã às 9h, em 3 dias e em 1 semana (9h). */
+const as9 = (dias: number) => { const d = new Date(); d.setDate(d.getDate() + dias); d.setHours(9, 0, 0, 0); return d; };
+const ATALHOS_ADIAR: [string, () => Date][] = [
+  ["1 hora", () => new Date(Date.now() + 3600_000)], ["Amanhã 9h", () => as9(1)], ["3 dias", () => as9(3)], ["1 semana", () => as9(7)],
+];
 const hora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
 export default function ConversaAtendimento({ id, voltar }: { id: string; voltar: string }) {
@@ -42,7 +48,8 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
   const [nota, setNota] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState("");
-  const [painel, setPainel] = useState<"" | "transferir" | "lead" | "crm" | "etiquetas">("");
+  const [painel, setPainel] = useState<"" | "transferir" | "lead" | "crm" | "etiquetas" | "adiar">("");
+  const [adiarAte, setAdiarAte] = useState("");
   const [destino, setDestino] = useState({ setor: "", responsavel: "", motivo: "" });
   const [lead, setLead] = useState({ codigo: "", rodizio: true });
   const [crm, setCrm] = useState({ pipeline: "", titulo: "" });
@@ -158,6 +165,8 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
   if (!d) return <p className="cartao p-5 text-texto-2">Carregando a conversa…</p>;
   const c = d.conversa;
   const naCentral = !c.setor;
+  const adiada = !!c.adiada_ate && new Date(c.adiada_ate).getTime() > Date.now()
+    && (!c.ultima_entrada_em || !c.adiada_em || c.ultima_entrada_em <= c.adiada_em);
   const pessoasDoDestino = d.equipe.filter((p) => !destino.setor || p.setores.includes(destino.setor));
 
   return (
@@ -203,6 +212,9 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
                 )}
               </span>
             )}
+            {c.status !== "resolvida" && (adiada
+              ? <button disabled={ocupado} onClick={() => agir({ acao: "adiar", ate: "" })} className="btn-contorno inline-flex items-center gap-1.5 px-3 py-1.5" title={`Adiada até ${hora(c.adiada_ate!)}`}><AlarmClockOff className="size-4" /> Tirar adiamento</button>
+              : <button disabled={ocupado} onClick={() => { setPainel(painel === "adiar" ? "" : "adiar"); setAdiarAte(""); }} className="btn-contorno inline-flex items-center gap-1.5 px-3 py-1.5"><AlarmClock className="size-4" /> Adiar</button>)}
             {c.status === "resolvida"
               ? <button disabled={ocupado} onClick={() => agir({ acao: "reabrir" })} className="btn-contorno px-3 py-1.5">Reabrir</button>
               : <button disabled={ocupado} onClick={() => agir({ acao: "resolver" })} className="btn-verde inline-flex items-center gap-1.5 px-3 py-1.5"><Check className="size-4" /> Encerrar</button>}
@@ -247,6 +259,22 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
               <input value={destino.motivo} onChange={(e) => setDestino({ ...destino, motivo: e.target.value })} className={CAMPO_COMPACTO + " mt-1 w-full"} placeholder="Ex.: cliente quer falar de boleto" />
             </label>
             <button disabled={ocupado} className="btn-verde px-3 py-1.5 text-sm sm:col-span-2">Encaminhar</button>
+          </form>
+        )}
+        {painel === "adiar" && (
+          <form className="flex flex-wrap items-end gap-2 rounded-xl border border-linha p-3" onSubmit={async (e) => {
+            e.preventDefault();
+            if (adiarAte && await agir({ acao: "adiar", ate: new Date(adiarAte).toISOString() })) setPainel("");
+          }}>
+            <p className="w-full text-xs text-texto-2">A conversa sai das filas até a data escolhida, ou antes, se o cliente escrever de novo.</p>
+            {ATALHOS_ADIAR.map(([rotulo, f]) => (
+              <button key={rotulo} type="button" disabled={ocupado} onClick={async () => { if (await agir({ acao: "adiar", ate: f().toISOString() })) setPainel(""); }}
+                className="btn-contorno px-3 py-1.5 text-sm">{rotulo}</button>
+            ))}
+            <label className="text-xs">Ou escolha
+              <input type="datetime-local" value={adiarAte} onChange={(e) => setAdiarAte(e.target.value)} className={CAMPO_COMPACTO + " mt-1 block"} />
+            </label>
+            <button disabled={ocupado || !adiarAte} className="btn-verde px-3 py-1.5 text-sm">Adiar</button>
           </form>
         )}
         {painel === "lead" && (

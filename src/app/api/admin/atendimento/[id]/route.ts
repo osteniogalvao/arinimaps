@@ -22,6 +22,7 @@ import {
  *        { acao: "criar_lead", codigo_imovel, rodizio?: boolean }      (Comercial)
  *        { acao: "abrir_crm", pipeline_id, titulo? }                     (funil do setor)
  *        { acao: "apagar", mensagem_id }        (apaga para todos uma mensagem nossa, até 48 h)
+ *        { acao: "adiar", ate: ISO | "" }        (some das filas até a data ou até o cliente escrever; "" tira)
  */
 class Erro extends Error { constructor(public msg: string, public status = 400) { super(msg); } }
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -223,6 +224,22 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         }
         if (!item) throw new Erro("Não foi possível criar o item no funil.", 503);
         return NextResponse.json({ ok: true, item });
+      }
+      case "adiar": {
+        const ate = String(b.ate ?? "");
+        if (!ate) {
+          await atualizar({ adiada_ate: null, adiada_em: null });
+          await eventoAtendimento({ conversa_id: c.id, acao: "adiar", autor: eu, texto: "Adiamento retirado." });
+          break;
+        }
+        const quando = new Date(ate);
+        if (Number.isNaN(+quando) || quando.getTime() < Date.now() + 5 * 60_000 || quando.getTime() > Date.now() + 90 * 86400_000) {
+          throw new Erro("Escolha uma data entre agora e os próximos 90 dias.");
+        }
+        await atualizar({ adiada_ate: quando.toISOString(), adiada_em: new Date().toISOString() });
+        await eventoAtendimento({ conversa_id: c.id, acao: "adiar", autor: eu,
+          texto: `Adiada até ${quando.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}.` });
+        break;
       }
       case "apagar": {
         // "Apagar mensagem" do atendimento do CRM da Arini Negócios (auditoria 01/12/2026)

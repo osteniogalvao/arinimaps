@@ -23,7 +23,7 @@ export default async function PainelJuridico() {
   const hoje = new Date().toISOString().slice(0, 10);
   const em30 = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
 
-  const [cfg, { data: perfis }, { data: autorizacoes }, { data: contratos }, lgpdAbertos, semAceite] = await Promise.all([
+  const [cfg, { data: perfis }, { data: autorizacoes }, { data: contratos }, lgpdAbertos, semAceite, exclusividades] = await Promise.all([
     lerConfiguracoes(),
     admin.from("profiles").select("aceite_termos_versao").not("aceite_termos_versao", "is", null),
     admin.from("property_authorizations")
@@ -34,6 +34,9 @@ export default async function PainelJuridico() {
       .order("created_at", { ascending: false }).limit(20),
     contar("lgpd_requests", (q) => q.in("status", ["recebido", "em_analise"])),
     contar("profiles", (q) => q.is("aceite_termos_versao", null).not("role", "in", "(admin_central,analista_arini)")),
+    // contratos cadastrados pela equipe (0184): exclusividades vencendo em 30 dias, como no CRM antigo
+    admin.from("contratos_gerais").select("id, codigo, partes, validade, status, property:properties(codigo, titulo)")
+      .eq("tipo", "exclusividade").neq("status", "cancelado").gte("validade", hoje).lte("validade", em30).order("validade").limit(50),
   ]);
 
   const docs = documentos(cfg);
@@ -134,6 +137,24 @@ export default async function PainelJuridico() {
           </table>
         </div>
       </Secao>
+
+      {!exclusividades.error && (
+        <Secao titulo="Exclusividades vencendo (próximos 30 dias)">
+          <div className={LISTA}>
+            {(exclusividades.data ?? []).map((x) => {
+              const im = x.property as unknown as { codigo: string; titulo: string } | null;
+              return (
+                <Link key={x.id} href={`/admin/registros/contratos?q=${encodeURIComponent(x.codigo)}`}
+                  className="flex items-center justify-between gap-4 px-5 py-3.5 text-[0.95rem] transition-colors hover:bg-superficie-2/70">
+                  <span className="font-medium text-texto">{im ? `${im.codigo} · ${im.titulo}` : x.partes}<span className="font-normal text-sm text-texto-2"> · {x.codigo}</span></span>
+                  <Etiqueta tom="ouro">vence {dataBR(x.validade)}</Etiqueta>
+                </Link>
+              );
+            })}
+            {!exclusividades.data?.length && <p className={LISTA_VAZIA}>Nenhuma exclusividade vence nos próximos 30 dias. <Link href="/admin/registros/contratos" className="text-verde underline">Ver contratos</Link></p>}
+          </div>
+        </Secao>
+      )}
 
       <Secao titulo="Contratos">
         <div className={LISTA}>
