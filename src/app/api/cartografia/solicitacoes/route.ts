@@ -8,6 +8,7 @@ import { logAudit } from "@/lib/audit";
 import { ariniEmail, sendEmail } from "@/lib/notify";
 import { ehTipoSolicitacao, TIPO_SOLICITACAO_LABEL } from "@/lib/cartografia/solicitacoes";
 import { lerArquivos, referenciaValida, resolverReferencia, subirArquivos } from "@/lib/cartografia/servidor";
+import { urlDoSite } from "@/lib/compartilhar";
 
 const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GEOMETRIAS = ["Point", "Polygon", "MultiPolygon"];
@@ -179,7 +180,7 @@ export async function POST(request: Request) {
     `Solicitação cartográfica ${req.protocolo}: ${rotuloTipo}`,
     `Nova solicitação na fila da Cartografia.\n\nProtocolo: ${req.protocolo}\nTipo: ${rotuloTipo}` +
       `${referenciaRotulo ? `\nReferência: ${referenciaRotulo}` : ""}\n\n${descricao || "(sem descrição)"}` +
-      `\n\nAbrir: ${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/admin/cartografia/solicitacoes/${req.id}`
+      `\n\nAbrir: ${urlDoSite()}/admin/cartografia/solicitacoes/${req.id}`
   )).catch(() => undefined);
 
   return NextResponse.json({ ok: true, id: req.id, protocolo: req.protocolo, arquivos_falharam: falharam });

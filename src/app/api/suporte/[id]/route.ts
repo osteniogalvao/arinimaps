@@ -4,6 +4,7 @@ import { currentUser } from "@/lib/supabase/server";
 import { ariniEmail, sendEmail } from "@/lib/notify";
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { atendenteOnline, lerSince, marcarVisto } from "@/lib/suporte";
+import { urlDoSite } from "@/lib/compartilhar";
 
 const CAMPOS_MSG = "id, autor_nome, da_equipe, corpo, created_at";
 
@@ -65,7 +66,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/suporte/[id
     if (online) return;
     sendEmail(await ariniEmail(), `Chamado ${ticket.codigo}: nova mensagem`,
       `${user.nome || "O cliente"} escreveu no chamado ${ticket.codigo} (${ticket.assunto}):\n\n${corpo.slice(0, 2000)}\n\n` +
-      `Responder: ${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/admin/suporte/${ticket.id}`);
+      `Responder: ${urlDoSite()}/admin/suporte/${ticket.id}`);
   }).catch(() => undefined);
 
   return NextResponse.json({ ok: true, mensagem: msg });

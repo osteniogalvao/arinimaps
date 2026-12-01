@@ -4,6 +4,7 @@ import { ator, temSetor } from "@/lib/authz";
 import { emailDoProfile, sendEmail } from "@/lib/notify";
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { ORIGENS_MANUAIS, TEMPERATURAS, limparEtiquetas } from "@/lib/crm-comercial";
+import { urlDoSite } from "@/lib/compartilhar";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const ORIGENS = ORIGENS_MANUAIS.map((o) => o.id);
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
     const email = await emailDoProfile(r.ok.responsavel);
     await sendEmail(email, `Novo lead para você: ${r.ok.codigo}`,
       `Um lead foi cadastrado na Central e entregue a você (${e.nome}).\n\n` +
-      `${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/admin/oportunidades/${r.ok.id}`);
+      `${urlDoSite()}/admin/oportunidades/${r.ok.id}`);
   }
   return NextResponse.json({ ok: true, id: r.ok!.id, codigo: r.ok!.codigo });
 }

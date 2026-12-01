@@ -5,6 +5,7 @@ import { falha } from "@/lib/erros";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/notify";
 import { TIPOS_ORG, emailValido } from "@/lib/organizacoes";
+import { urlDoSite } from "@/lib/compartilhar";
 
 /**
  * Organizações pela Matriz (5.9) — setores Diretoria e Comercial.
@@ -67,7 +68,7 @@ async function convidar(orgId: string, orgNome: string, email: string, papel: "a
   const { data, error } = await admin.from("organization_members")
     .insert({ org_id: orgId, email, papel_org: papel, status: "pendente", convidado_por: por }).select("id").single();
   if (error) return { erro: error.message };
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "";
+  const site = urlDoSite();
   sendEmail(email, `Convite para ${orgNome} na ARINI`,
     `A Arini cadastrou ${orgNome} e convidou você${papel === "admin" ? " como administrador" : ""}.\n\n` +
     `Entre (ou crie a conta) com este e-mail em ${site}/entrar — o convite é aceito no login.`).catch(() => undefined);

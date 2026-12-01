@@ -6,6 +6,7 @@ import { falha } from "@/lib/erros";
 import { ariniEmail, sendEmail } from "@/lib/notify";
 import { registrarEventoImovel } from "@/lib/imovel/eventos";
 import { CAMPOS_REVISAO, CAMPOS_REVISAO_CARACTERISTICAS, CAMPO_REVISAO_LABEL, validarDadosRevisao, valorRevisao, type DadosRevisao } from "@/lib/imovel/revisao";
+import { urlDoSite } from "@/lib/compartilhar";
 
 /**
  * Alteração de anúncio publicado (Fluxograma §9): o anunciante propõe uma
@@ -104,7 +105,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/imoveis/[id
   });
   ariniEmail().then((to) => sendEmail(
     to, `Alteração proposta — ${p.codigo}`,
-    `O anunciante propôs a versão ${versao} do anúncio ${p.codigo} (${p.titulo}).\n\n${resumo}\n\nDecida em ${process.env.NEXT_PUBLIC_SITE_URL}/admin/imoveis/${id}`
+    `O anunciante propôs a versão ${versao} do anúncio ${p.codigo} (${p.titulo}).\n\n${resumo}\n\nDecida em ${urlDoSite()}/admin/imoveis/${id}`
   )).catch(() => undefined);
 
   return NextResponse.json({ ok: true, id: rev.id, versao });

@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { emailDoProfile, sendEmail } from "@/lib/notify";
 import { lerConfiguracoes, numero } from "@/lib/settings";
+import { urlDoSite } from "@/lib/compartilhar";
 
 /**
  * Central operacional (bloco 1 da "Central de CRMs", migration 0065).
@@ -51,7 +52,7 @@ export async function distribuirLead(opportunityId: string, codigo: string, titu
     `O rodízio entregou a você o lead ${codigo} (${titulo}).\n\n` +
     `Faça o primeiro contato em até ${minutos} minutos e registre na oportunidade. ` +
     `Sem registro nesse prazo, o lead passa para o próximo corretor.\n\n` +
-    `${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/admin/oportunidades/${opportunityId}`);
+    `${urlDoSite()}/admin/oportunidades/${opportunityId}`);
   return userId as string;
 }
 
