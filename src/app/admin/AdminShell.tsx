@@ -30,7 +30,7 @@ import Avatar from "@/components/shell/Avatar";
 import { useNaoLidosSuporte } from "@/components/suporte/useNaoLidos";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { ehTelaCrm, menuCrm, type Painel } from "@/lib/paineis";
-import { ArrowLeftRight, Archive } from "lucide-react";
+import { ArrowLeftRight, Archive, FileSignature } from "lucide-react";
 
 /**
  * "Meu dia": o que todo membro da equipe usa todo dia, qualquer que seja o
@@ -120,6 +120,11 @@ const ICONE_ITEM: Record<string, LucideIcon> = {
   "/admin/financeiro/caixa": Banknote,
   "/admin/financeiro/alugueis": KeySquare,
   "/admin/registros/contratos-locacao": KeySquare,
+  "/admin/registros/parceiros": Handshake,
+  "/admin/registros/proprietarios-equipe": KeySquare,
+  "/admin/registros/documentos-clientes": FileText,
+  "/admin/registros/comissoes-avulsas": Percent,
+  "/admin/registros/contratos": FileSignature,
   "/admin/marketing/fluxo": Workflow,
   "/admin/mensalidades": Receipt,
   "/admin/registros/despesas": Wallet,

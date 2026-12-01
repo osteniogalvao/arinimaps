@@ -3,3 +3,4 @@ import "server-only";
 import "./financeiro";
 import "./marketing";
 import "./alugueis";
+import "./crm-antigo";
