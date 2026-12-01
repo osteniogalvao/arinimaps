@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronRight, Hand, Lock, Send, Zap } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Hand, Lock, Mic, Paperclip, Search, Send, Square, Trash2, X, Zap } from "lucide-react";
 import type { Macro } from "@/lib/atendimento-macros";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
 import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, STATUS_LABEL } from "@/lib/atendimento-rotulos";
@@ -49,6 +49,11 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
   const [etiquetas, setEtiquetas] = useState("");
   const fim = useRef<HTMLDivElement>(null);
   const qtdAnterior = useRef(0);
+  // buscar na conversa, anexar arquivo e gravar áudio (auditoria 01/12/2026: o CRM da Arini Negócios tinha)
+  const [busca, setBusca] = useState<string | null>(null);
+  const arquivoRef = useRef<HTMLInputElement>(null);
+  const gravador = useRef<MediaRecorder | null>(null);
+  const [gravando, setGravando] = useState(false);
 
   const carregar = useCallback(async () => {
     const r = await fetch(`/api/admin/atendimento/${id}`).catch(() => null);
@@ -73,8 +78,10 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
     const itens: ({ t: "m"; v: Msg } | { t: "e"; v: Ev })[] = [
       ...d.mensagens.map((v) => ({ t: "m" as const, v })), ...d.eventos.map((v) => ({ t: "e" as const, v })),
     ];
-    return itens.sort((x, y) => x.v.created_at.localeCompare(y.v.created_at));
-  }, [d]);
+    const termo = (busca ?? "").trim().toLowerCase();
+    const filtrados = termo ? itens.filter((i) => (i.v.texto ?? "").toLowerCase().includes(termo)) : itens;
+    return filtrados.sort((x, y) => x.v.created_at.localeCompare(y.v.created_at));
+  }, [d, busca]);
   const sugestoes = useMemo(() => {
     if (!d || !texto.startsWith("/")) return [];
     const termo = texto.slice(1).toLowerCase();
@@ -111,6 +118,40 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
     if (!r?.ok) { setErro(j?.error ?? "Não foi possível concluir."); return false; }
     await carregar(); router.refresh();
     return true;
+  }
+
+  async function enviarArquivo(arq: Blob, nome: string, gravado = false) {
+    if (!d) return;
+    setOcupado(true); setErro("");
+    const f = new FormData();
+    f.append("arquivo", arq, nome);
+    if (gravado) f.append("gravado", "1");
+    if (!gravado && !nota && texto.trim()) f.append("legenda", texto.trim());
+    const r = await fetch(`/api/admin/atendimento/${id}/arquivo`, { method: "POST", body: f }).catch(() => null);
+    setOcupado(false);
+    const j = await r?.json().catch(() => ({}));
+    if (!r?.ok) { setErro(j?.error ?? "Não foi possível enviar o arquivo."); return; }
+    if (!gravado && !nota) setTexto("");
+    await carregar(); router.refresh();
+  }
+  async function alternarGravacao() {
+    if (gravando) { gravador.current?.stop(); return; }
+    setErro("");
+    let stream: MediaStream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { setErro("O navegador não liberou o microfone. Permita o microfone para este site e tente de novo."); return; }
+    const tipo = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+    const rec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
+    const partes: Blob[] = [];
+    rec.ondataavailable = (e) => { if (e.data.size) partes.push(e.data); };
+    rec.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      setGravando(false); gravador.current = null;
+      const mime = (rec.mimeType || "audio/webm").split(";")[0];
+      const blob = new Blob(partes, { type: mime });
+      if (blob.size) void enviarArquivo(blob, `audio.${mime.includes("ogg") ? "ogg" : mime.includes("mp4") ? "m4a" : "webm"}`, true);
+    };
+    gravador.current = rec; rec.start(); setGravando(true);
   }
 
   if (erroCarga) return <p className="cartao p-5" role="alert">{erroCarga} <Link href={voltar} className="underline">Voltar</Link></p>;
@@ -250,16 +291,36 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
       </header>
 
       {/* mensagens + histórico */}
+      {busca !== null ? (
+        <div className="flex items-center gap-2 border-b border-linha px-4 py-2">
+          <Search className="size-4 text-texto-2" />
+          <input autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar nesta conversa"
+            className={CAMPO_COMPACTO + " flex-1"} aria-label="Buscar nesta conversa" />
+          <button type="button" onClick={() => setBusca(null)} aria-label="Fechar busca" className="text-texto-2 hover:text-texto"><X className="size-4" /></button>
+        </div>
+      ) : (
+        <div className="flex justify-end border-b border-linha px-4 py-1">
+          <button type="button" onClick={() => setBusca("")} className="inline-flex items-center gap-1 text-xs text-texto-2 hover:text-texto"><Search className="size-3.5" /> Buscar nesta conversa</button>
+        </div>
+      )}
       <div className="max-h-[62vh] min-h-[360px] flex-1 space-y-2 overflow-y-auto bg-superficie-2/50 p-4">
         {linha.map((i) => i.t === "m" ? (
           <div key={"m" + i.v.id} className={"max-w-[80%] rounded-xl px-3 py-2 text-sm " + (i.v.direcao === "saida" ? "ml-auto rounded-br-sm bg-verde text-white" : "mr-auto rounded-bl-sm border border-linha bg-superficie text-texto")}>
-            {i.v.direcao === "entrada" && <MidiaRecebida m={i.v} />}
-            {!(i.v.direcao === "entrada" && MIDIA.includes(i.v.tipo) && i.v.texto === `[${i.v.tipo}]`) && <p className="whitespace-pre-wrap">{i.v.texto}</p>}
+            {i.v.status === "apagada" ? <p className="italic opacity-80">Mensagem apagada</p> : <>
+              <MidiaRecebida m={i.v} />
+              {!(MIDIA.includes(i.v.tipo) && (i.v.texto === `[${i.v.tipo}]` || i.v.texto?.startsWith("[document] "))) && <p className="whitespace-pre-wrap">{i.v.texto}</p>}
+            </>}
             <p className={"mt-0.5 text-[11px] " + (i.v.direcao === "saida" ? "text-right text-white/75" : "text-texto-2")}>
               {hora(i.v.created_at)}
               {i.v.direcao === "saida" && ` · ${i.v.enviado_por ? nomeDe.get(i.v.enviado_por) ?? "equipe" : "robô"}`}
               {i.v.direcao === "saida" && i.v.status && ` · ${i.v.status === "read" ? "lida" : i.v.status === "delivered" ? "entregue" : i.v.status === "failed" ? "falhou" : "enviada"}`}
               {i.v.erro && <span className="font-semibold text-ouro"> · {i.v.erro}</span>}
+              {i.v.direcao === "saida" && i.v.status !== "apagada" && (i.v.enviado_por === d.eu || d.pode.triar)
+                && Date.now() - new Date(i.v.created_at).getTime() < 48 * 3600_000 && (
+                <button type="button" disabled={ocupado} title="Apagar para todos" aria-label="Apagar mensagem"
+                  onClick={() => { if (confirm("Apagar esta mensagem para o cliente também?")) void agir({ acao: "apagar", mensagem_id: i.v.id }); }}
+                  className="ml-1.5 inline-flex align-middle opacity-70 hover:opacity-100"><Trash2 className="size-3" /></button>
+              )}
             </p>
           </div>
         ) : i.v.acao === "nota" ? (
@@ -304,6 +365,21 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
             placeholder={nota ? "Nota interna (o cliente não vê)…" : d.configurado ? "Escreva uma resposta… (Enter envia · Shift+Enter quebra linha · / respostas rápidas)" : `${canalDoContatoRotulo(c.telefone)} não configurado: só notas internas`}
             className={CAMPO_COMPACTO + " flex-1 resize-y " + (nota ? "border-ouro" : "")} />
+          {!nota && d.configurado && canalDoContatoRotulo(c.telefone) === "WhatsApp" && (
+            <div className="flex flex-col gap-1 self-end">
+              <input ref={arquivoRef} type="file" className="hidden" onChange={(e) => {
+                const f = e.target.files?.[0]; e.target.value = "";
+                if (f) void enviarArquivo(f, f.name);
+              }} />
+              <button type="button" disabled={ocupado || gravando} onClick={() => arquivoRef.current?.click()} title="Anexar foto, vídeo ou documento (o texto escrito vai como legenda)"
+                aria-label="Anexar arquivo" className="btn-contorno grid size-9 place-items-center p-0 disabled:opacity-60"><Paperclip className="size-4" /></button>
+              <button type="button" disabled={ocupado && !gravando} onClick={() => void alternarGravacao()} title={gravando ? "Parar e enviar o áudio" : "Gravar áudio"}
+                aria-label={gravando ? "Parar e enviar o áudio" : "Gravar áudio"}
+                className={"grid size-9 place-items-center rounded-lg border p-0 " + (gravando ? "animate-pulse border-critico bg-critico text-white" : "btn-contorno")}>
+                {gravando ? <Square className="size-4" /> : <Mic className="size-4" />}
+              </button>
+            </div>
+          )}
           <button disabled={ocupado || (!nota && !d.configurado)} className="btn-verde inline-flex items-center gap-1.5 self-end px-4 py-2 text-sm disabled:opacity-60"><Send className="size-4" /> Enviar</button>
         </div>
         {erro && <p className="text-xs text-critico" role="alert">{erro}</p>}
@@ -323,7 +399,7 @@ function MidiaRecebida({ m }: { m: Msg }) {
     return (
       <a href={url} target="_blank" rel="noreferrer" className="mb-1 block">
         {/* eslint-disable-next-line @next/next/no-img-element -- arquivo privado, servido pela própria API */}
-        <img src={url} alt="Foto enviada pelo cliente" loading="lazy" onError={() => setFalhou(true)}
+        <img src={url} alt="Foto da conversa" loading="lazy" onError={() => setFalhou(true)}
           className={"rounded-lg " + (m.tipo === "sticker" ? "size-28 object-contain" : "max-h-72 w-auto max-w-full object-cover")} />
       </a>
     );
