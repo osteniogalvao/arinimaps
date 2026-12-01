@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
    *    mexer nos scripts (uma CSP completa de script-src exige nonce e fica para
    *    quando houver homologação para testar o mapa, o tour e o satélite);
    *  · HSTS — só tem efeito em https; o navegador passa a recusar http por 1 ano;
-   *  · Permissions-Policy — câmera (selfie do aceite) e localização só no próprio site.
+   *  · Permissions-Policy — câmera (selfie do aceite), microfone (áudio gravado no Atendimento) e localização só no próprio site.
    */
   async headers() {
     return [
@@ -33,7 +33,7 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Strict-Transport-Security", value: "max-age=31536000" },
-          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self), payment=(), usb=()" },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=()" },
         ],
       },
     ];

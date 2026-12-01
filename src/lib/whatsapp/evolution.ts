@@ -60,11 +60,32 @@ export async function evolutionTexto(numero: string, texto: string, canal?: stri
 }
 
 /** Mídia por link público ou base64 puro. */
-export async function evolutionMidia(numero: string, m: { tipo: "image" | "document"; midia: string; mimetype: string; nome?: string; legenda?: string }, canal?: string) {
+export async function evolutionMidia(numero: string, m: { tipo: "image" | "document" | "video"; midia: string; mimetype: string; nome?: string; legenda?: string }, canal?: string) {
   return idDaEnviada(await chamar<Enviada>("POST", `/message/sendMedia/${encodeURIComponent(instancia(canal))}`, {
     number: numero, mediatype: m.tipo, mimetype: m.mimetype, media: m.midia,
     caption: m.legenda?.slice(0, 1000), fileName: m.nome,
   }, 40_000));
+}
+
+/** Áudio como nota de voz (gravado no Atendimento), em base64 puro. */
+export async function evolutionAudio(numero: string, base64: string, canal?: string) {
+  return idDaEnviada(await chamar<Enviada>("POST", `/message/sendWhatsAppAudio/${encodeURIComponent(instancia(canal))}`, {
+    number: numero, audio: base64,
+  }, 60_000));
+}
+
+/** Apaga para todos uma mensagem que a ARINI enviou (o WhatsApp mostra "mensagem apagada"). */
+export async function evolutionApagar(numero: string, waId: string, canal?: string) {
+  const d = numero.replace(/\D/g, "");
+  const apagar = (n: string) => chamar("DELETE", `/chat/deleteMessageForEveryone/${encodeURIComponent(instancia(canal))}`, {
+    id: waId, remoteJid: `${n}@s.whatsapp.net`, fromMe: true,
+  });
+  try { await apagar(d); }
+  catch (e) {
+    // celular brasileiro: o WhatsApp às vezes guarda o contato sem o nono dígito
+    if (/^55\d{2}9\d{8}$/.test(d)) await apagar(d.slice(0, 4) + d.slice(5));
+    else throw e;
+  }
 }
 
 /**
