@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
-  EvolutionErro, evolutionConfigurada, evolutionMidia, evolutionNumero, evolutionTexto,
+  EvolutionErro, evolutionApagar, evolutionAudio, evolutionConfigurada, evolutionMidia, evolutionNumero, evolutionTexto,
 } from "@/lib/whatsapp/evolution";
 
 /**
@@ -159,6 +159,23 @@ export async function enviarWhatsapp(telefone: string, texto: string, canal?: st
       : j?.error?.message ?? `O WhatsApp recusou (HTTP ${r.status}).`);
   }
   return String(j?.messages?.[0]?.id ?? "");
+}
+
+/**
+ * WhatsApp: arquivo mandado pela equipe no Atendimento (foto, vídeo, documento
+ * ou áudio gravado), em base64. Só pela Evolution: a Cloud API da Meta exige
+ * link público e o arquivo do cliente não deve ficar exposto.
+ */
+export async function enviarArquivoWhatsapp(telefone: string, a: { tipo: "image" | "video" | "document" | "audio"; base64: string; mimetype: string; nome: string; legenda?: string }) {
+  if (!viaEvolution()) throw new MetaErro("Enviar arquivo pelo Atendimento só funciona com o WhatsApp conectado pela Evolution.");
+  if (a.tipo === "audio") return naEvolution(() => evolutionAudio(telefone, a.base64));
+  return naEvolution(() => evolutionMidia(telefone, { tipo: a.tipo as "image" | "video" | "document", midia: a.base64, mimetype: a.mimetype, nome: a.nome, legenda: a.legenda }));
+}
+
+/** WhatsApp: apaga para todos uma mensagem enviada pela ARINI (só pela Evolution). */
+export async function apagarWhatsapp(telefone: string, waId: string) {
+  if (!viaEvolution()) throw new MetaErro("Apagar mensagem só funciona com o WhatsApp conectado pela Evolution.");
+  return naEvolution(() => evolutionApagar(telefone, waId));
 }
 
 /** WhatsApp: documento por link (a Meta baixa o arquivo), dentro das 24 h. */

@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { ator, temSetor, type Ator } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { notificar } from "@/lib/notificacoes";
-import { MetaErro, whatsappConfigurado } from "@/lib/meta";
+import { apagarWhatsapp, MetaErro, whatsappConfigurado } from "@/lib/meta";
 import { canalDoContato, contatoSocial, enviarPeloCanal, mensagensSociaisConfiguradas } from "@/lib/meta-mensagens";
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { setoresDe, type SetorId } from "@/lib/setores";
@@ -21,6 +21,7 @@ import {
  *        { acao: "nota", texto } · { acao: "etiquetas", etiquetas: string[] }
  *        { acao: "criar_lead", codigo_imovel, rodizio?: boolean }      (Comercial)
  *        { acao: "abrir_crm", pipeline_id, titulo? }                     (funil do setor)
+ *        { acao: "apagar", mensagem_id }        (apaga para todos uma mensagem nossa, até 48 h)
  */
 class Erro extends Error { constructor(public msg: string, public status = 400) { super(msg); } }
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -222,6 +223,22 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         }
         if (!item) throw new Erro("Não foi possível criar o item no funil.", 503);
         return NextResponse.json({ ok: true, item });
+      }
+      case "apagar": {
+        // "Apagar mensagem" do atendimento do CRM da Arini Negócios (auditoria 01/12/2026)
+        const mid = String(b.mensagem_id ?? "");
+        if (!UUID.test(mid)) throw new Erro("Mensagem inválida.");
+        const { data: m } = await admin.from("whatsapp_mensagens").select("id, wa_id, direcao, status, canal, enviado_por, created_at")
+          .eq("id", mid).eq("conversa_id", c.id).maybeSingle();
+        if (!m || m.direcao !== "saida") throw new Erro("Só dá para apagar mensagem enviada pela equipe.", 404);
+        if (m.status === "apagada") return NextResponse.json({ ok: true });
+        if ((m.canal && m.canal !== "whatsapp") || !m.wa_id) throw new Erro("Esta mensagem não pode ser apagada no canal dela.");
+        if (m.enviado_por !== eu && !podeTriar(papel)) throw new Erro("Só quem enviou (ou a recepção e a diretoria) apaga a mensagem.", 403);
+        if (Date.now() - new Date(m.created_at as string).getTime() > 48 * 3600_000) throw new Erro("O WhatsApp só deixa apagar mensagens de até 2 dias.");
+        await apagarWhatsapp(c.telefone, m.wa_id as string);
+        await admin.from("whatsapp_mensagens").update({ status: "apagada", texto: "Mensagem apagada" }).eq("id", m.id);
+        await logAudit({ user_id: eu, acao: "atendimento_apagar_mensagem", entidade: "atendimento_conversas", entidade_id: c.id });
+        break;
       }
       default:
         throw new Erro("Ação desconhecida.");
