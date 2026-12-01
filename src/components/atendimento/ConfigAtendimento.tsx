@@ -12,19 +12,32 @@ type Menu = {
   // 0170 (Ari no WhatsApp): ausentes antes da migration
   ari_ativo?: boolean; ari_limite_dia?: number;
 };
-type Opcao = { id: string; ordem: number; chave: string; rotulo: string; setor: string | null; responsavel: string | null; etiqueta: string | null; confirmacao: string | null; ativo: boolean; acao?: "setor" | "ari" };
+type Opcao = { id: string; ordem: number; chave: string; rotulo: string; setor: string | null; responsavel: string | null; etiqueta: string | null; confirmacao: string | null; ativo: boolean; acao?: AcaoOpcao };
+type AcaoOpcao = "setor" | "ari" | "localizacao" | "cotacao" | "safra";
+
+/** O que a opção faz além de encaminhar a um setor (0170: Ari · 0183: autoatendimento). */
+const ACOES_ESPECIAIS: { id: Exclude<AcaoOpcao, "setor">; rotulo: string; ate0183?: boolean }[] = [
+  { id: "ari", rotulo: "Ari (consulta de imóveis)" },
+  { id: "localizacao", rotulo: "Autoatendimento: localização da área", ate0183: true },
+  { id: "cotacao", rotulo: "Autoatendimento: cotação (boi gordo…)", ate0183: true },
+  { id: "safra", rotulo: "Autoatendimento: safra (Conab)", ate0183: true },
+];
 type Resposta = { id: string; atalho: string; titulo: string; texto: string; setor: string | null };
 type Pessoa = { user_id: string; nome: string; diretoria: boolean; recepcao: boolean; setores: string[] };
 
 const CAMPO = CAMPO_COMPACTO + " mt-1 w-full";
 
-export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, prazo, horarios, chatSite, telegram }: {
+export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, prazo, horarios, chatSite, telegram, crmAutomatico }: {
   menu: Menu; opcoes: Opcao[]; respostas: Resposta[]; equipe: Pessoa[]; prazo: number;
   horarios: HorarioSetor[] | null; chatSite: boolean; telegram: boolean;
+  /** null = migration 0183 ainda não rodada (sem autoatendimento no menu nem CRM automático) */
+  crmAutomatico: boolean | null;
 }) {
   const router = useRouter();
   const [m, setM] = useState(menu);
-  const [novaOpcao, setNovaOpcao] = useState({ chave: "", rotulo: "", setor: "", etiqueta: "", ordem: opcoes.length + 1 });
+  const [novaOpcao, setNovaOpcao] = useState({ chave: "", rotulo: "", setor: "", etiqueta: "", ordem: opcoes.length + 1, acao: "setor" as AcaoOpcao });
+  const com0170 = opcoes.some((o) => o.acao !== undefined);
+  const acoesDisponiveis = ACOES_ESPECIAIS.filter((a) => com0170 && (!a.ate0183 || crmAutomatico !== null));
   const [novaResp, setNovaResp] = useState({ atalho: "", titulo: "", texto: "", setor: "" });
   const [minutos, setMinutos] = useState(prazo);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -37,6 +50,7 @@ export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, pra
     const j = await r?.json().catch(() => ({}));
     if (!r?.ok) { setAviso({ ok: false, texto: j?.error ?? "Não foi possível salvar." }); return false; }
     setAviso({ ok: true, texto: ok }); router.refresh();
+    setTimeout(() => setAviso((a) => (a?.texto === ok ? null : a)), 4000);
     return true;
   }
 
@@ -44,7 +58,16 @@ export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, pra
 
   return (
     <div className="space-y-6">
-      {aviso && <p role="status" className={"cartao px-4 py-3 text-sm " + (aviso.ok ? "text-verde" : "text-critico")}>{aviso.texto}</p>}
+      {/* Fixo no rodapé da tela: antes ficava no topo da página e quem salvava uma opção lá embaixo
+          não via o erro, achando que "não salva" (áudio do Carlos, 01/12/2026) */}
+      {aviso && (
+        <p role={aviso.ok ? "status" : "alert"}
+          className={"fixed inset-x-4 bottom-4 z-50 mx-auto max-w-xl rounded-xl border px-4 py-3 text-sm font-medium shadow-lg "
+            + (aviso.ok ? "border-verde bg-superficie text-verde" : "border-critico bg-superficie text-critico")}>
+          {aviso.texto}
+          {!aviso.ok && <button type="button" onClick={() => setAviso(null)} className="ml-3 text-xs underline">fechar</button>}
+        </p>
+      )}
 
       <section className="cartao space-y-3 p-5">
         <h2 className="text-lg font-semibold">Menu automático</h2>
@@ -99,18 +122,29 @@ export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, pra
 
       <section className="cartao space-y-3 p-5">
         <h2 className="text-lg font-semibold">Opções do menu (ramais)</h2>
+        <p className="text-sm text-texto-2">
+          Cada opção encaminha a um setor (ou direto a uma pessoa) ou responde sozinha: Ari para quem procura imóvel e
+          {crmAutomatico === null ? " (depois da migration 0183)" : ""} autoatendimento para quem quer mandar a localização da área,
+          ver a cotação do boi gordo ou a safra. Altere a linha e clique em <strong>Salvar</strong> da própria linha.
+        </p>
         <div className="space-y-2">
-          {opcoes.map((o) => <LinhaOpcao key={o.id} o={o} equipe={equipe} ocupado={ocupado} salvar={salvar} />)}
+          {opcoes.map((o) => <LinhaOpcao key={o.id} o={o} equipe={equipe} ocupado={ocupado} salvar={salvar} acoes={acoesDisponiveis} />)}
         </div>
-        <form className="grid gap-2 rounded-xl border border-dashed border-linha p-3 md:grid-cols-[70px_1fr_200px_140px_auto]" onSubmit={async (e) => {
+        <form className="grid gap-2 rounded-xl border border-dashed border-linha p-3 md:grid-cols-[90px_1fr_220px_140px_auto]" onSubmit={async (e) => {
           e.preventDefault();
-          if (await salvar({ acao: "opcao", ...novaOpcao }, "Opção criada.")) setNovaOpcao({ chave: "", rotulo: "", setor: "", etiqueta: "", ordem: novaOpcao.ordem + 1 });
+          const { acao: acaoOpcao, ...resto } = novaOpcao;
+          const corpo = { ...resto, acao: "opcao", ...(com0170 ? { acao_opcao: acaoOpcao } : {}) };
+          if (await salvar(corpo, "Opção criada.")) setNovaOpcao({ chave: "", rotulo: "", setor: "", etiqueta: "", ordem: novaOpcao.ordem + 1, acao: "setor" });
         }}>
-          <input value={novaOpcao.chave} onChange={(e) => setNovaOpcao({ ...novaOpcao, chave: e.target.value })} placeholder="Tecla" className={CAMPO_COMPACTO} />
+          <input value={novaOpcao.chave} onChange={(e) => setNovaOpcao({ ...novaOpcao, chave: e.target.value })} placeholder="Tecla (auto)" className={CAMPO_COMPACTO} />
           <input value={novaOpcao.rotulo} onChange={(e) => setNovaOpcao({ ...novaOpcao, rotulo: e.target.value })} placeholder="Texto da opção" className={CAMPO_COMPACTO} />
-          <select value={novaOpcao.setor} onChange={(e) => setNovaOpcao({ ...novaOpcao, setor: e.target.value })} className={CAMPO_COMPACTO}>
+          <select value={novaOpcao.acao === "setor" ? novaOpcao.setor : "__" + novaOpcao.acao}
+            onChange={(e) => e.target.value.startsWith("__")
+              ? setNovaOpcao({ ...novaOpcao, acao: e.target.value.slice(2) as AcaoOpcao, setor: "" })
+              : setNovaOpcao({ ...novaOpcao, acao: "setor", setor: e.target.value })} className={CAMPO_COMPACTO}>
             <option value="">Caixa central</option>
             {SETORES_ATENDIMENTO.map((s) => <option key={s} value={s}>{nomeSetor(s)}</option>)}
+            {acoesDisponiveis.map((a) => <option key={a.id} value={"__" + a.id}>{a.rotulo}</option>)}
           </select>
           <input value={novaOpcao.etiqueta} onChange={(e) => setNovaOpcao({ ...novaOpcao, etiqueta: e.target.value })} placeholder="Etiqueta" className={CAMPO_COMPACTO} />
           <button disabled={ocupado} className="btn-verde px-3 py-2 text-sm">Adicionar</button>
@@ -201,6 +235,17 @@ export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, pra
             </li>
           ))}
         </ul>
+        {crmAutomatico !== null && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={crmAutomatico} disabled={ocupado}
+              onChange={(e) => salvar({ acao: "crm_automatico", ativo: e.target.checked }, e.target.checked ? "CRM automático ligado." : "CRM automático desligado.")} />
+            <span>
+              <strong>Abrir item no CRM do setor automaticamente.</strong> Toda conversa que chega a um setor (pelo menu, pelo telefone
+              reconhecido ou transferida) vira um item no funil &quot;Atendimento&quot; do setor, em CRM › CRMs dos setores, para delegar e
+              acompanhar o prazo. O Comercial fica de fora porque já recebe leads pelo rodízio.
+            </span>
+          </label>
+        )}
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void salvar({ acao: "prazo", minutos }, "Prazo salvo."); }}>
           <label className="text-xs">Conversa sem resposta vira tarefa depois de (minutos de expediente)
             <input type="number" min={5} max={1440} value={minutos} onChange={(e) => setMinutos(Number(e.target.value))} className={CAMPO_COMPACTO + " mt-1 block"} />
@@ -212,12 +257,15 @@ export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, pra
   );
 }
 
-function LinhaOpcao({ o, equipe, ocupado, salvar }: {
+function LinhaOpcao({ o, equipe, ocupado, salvar, acoes }: {
   o: Opcao; equipe: Pessoa[]; ocupado: boolean; salvar: (c: Record<string, unknown>, ok?: string) => Promise<boolean>;
+  acoes: typeof ACOES_ESPECIAIS;
 }) {
   const [v, setV] = useState(o);
   const pessoas = equipe.filter((p) => !v.setor || p.diretoria || p.setores.includes(v.setor));
-  const ari = v.acao === "ari";
+  // Ari e autoatendimento respondem sozinhos: sem setor nem pessoa
+  const ari = !!v.acao && v.acao !== "setor";
+  const alterada = JSON.stringify(v) !== JSON.stringify(o);
   return (
     <form className="grid items-end gap-2 rounded-xl border border-linha p-3 md:grid-cols-[60px_70px_1fr_180px_180px_120px_auto]" onSubmit={(e) => {
       e.preventDefault();
@@ -229,12 +277,14 @@ function LinhaOpcao({ o, equipe, ocupado, salvar }: {
       <label className="text-[11px]">Tecla<input value={v.chave} onChange={(e) => setV({ ...v, chave: e.target.value })} className={CAMPO} /></label>
       <label className="text-[11px]">Texto<input value={v.rotulo} onChange={(e) => setV({ ...v, rotulo: e.target.value })} className={CAMPO} /></label>
       <label className="text-[11px]">Setor
-        <select value={ari ? "__ari" : v.setor ?? ""} onChange={(e) => e.target.value === "__ari"
-          ? setV({ ...v, acao: "ari", setor: null, responsavel: null })
+        <select value={ari ? "__" + v.acao : v.setor ?? ""} onChange={(e) => e.target.value.startsWith("__")
+          ? setV({ ...v, acao: e.target.value.slice(2) as AcaoOpcao, setor: null, responsavel: null })
           : setV({ ...v, ...(v.acao !== undefined ? { acao: "setor" as const } : {}), setor: e.target.value || null, responsavel: null })} className={CAMPO}>
           <option value="">Caixa central</option>
           {SETORES_ATENDIMENTO.map((s) => <option key={s} value={s}>{nomeSetor(s)}</option>)}
-          {v.acao !== undefined && <option value="__ari">Ari (consulta de imóveis)</option>}
+          {v.acao !== undefined && acoes.map((a) => <option key={a.id} value={"__" + a.id}>{a.rotulo}</option>)}
+          {/* ação gravada que esta tela ainda não oferece (ex.: antes da 0183) */}
+          {ari && !acoes.some((a) => a.id === v.acao) && <option value={"__" + v.acao}>{v.acao}</option>}
         </select>
       </label>
       <label className="text-[11px]">Direto para
@@ -246,7 +296,7 @@ function LinhaOpcao({ o, equipe, ocupado, salvar }: {
       <label className="text-[11px]">Etiqueta<input value={v.etiqueta ?? ""} onChange={(e) => setV({ ...v, etiqueta: e.target.value })} className={CAMPO} /></label>
       <span className="flex items-center gap-2">
         <label className="flex items-center gap-1 text-[11px]"><input type="checkbox" checked={v.ativo} onChange={(e) => setV({ ...v, ativo: e.target.checked })} /> Ativa</label>
-        <button disabled={ocupado} className="btn-verde px-3 py-1.5 text-xs">Salvar</button>
+        <button disabled={ocupado} className={(alterada ? "btn-verde ring-2 ring-verde/40" : "btn-contorno") + " px-3 py-1.5 text-xs"}>{alterada ? "Salvar alteração" : "Salvar"}</button>
         <button type="button" disabled={ocupado} onClick={() => salvar({ acao: "remover_opcao", id: o.id }, "Opção removida.")} className="text-xs text-critico underline">Remover</button>
       </span>
     </form>

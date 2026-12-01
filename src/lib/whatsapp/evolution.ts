@@ -67,6 +67,20 @@ export async function evolutionMidia(numero: string, m: { tipo: "image" | "docum
   }, 40_000));
 }
 
+/**
+ * Mídia que o cliente mandou (foto, áudio, vídeo, documento), pelo id da
+ * mensagem. A Evolution guarda a mensagem e devolve o arquivo em base64; a
+ * ARINI não copia o arquivo, só mostra na conversa (áudio do Carlos, 01/12/2026:
+ * "o WhatsApp não está aparecendo as fotos").
+ */
+export async function evolutionMidiaRecebida(waId: string, canal?: string) {
+  const j = await chamar<{ base64?: string; mimetype?: string; fileName?: string }>(
+    "POST", `/chat/getBase64FromMediaMessage/${encodeURIComponent(instancia(canal))}`,
+    { message: { key: { id: waId } }, convertToMp4: false }, 40_000);
+  if (typeof j?.base64 !== "string" || !j.base64) throw new EvolutionErro("A Evolution não devolveu o arquivo.");
+  return { dados: Buffer.from(j.base64, "base64"), mimetype: j.mimetype || "application/octet-stream", nome: j.fileName ?? null };
+}
+
 /** Estado da conexão: open (conectado), connecting (aguardando QR) ou close. */
 export async function evolutionEstado(canal?: string) {
   const j = await chamar<{ instance?: { state?: string }; state?: string }>("GET", `/instance/connectionState/${encodeURIComponent(instancia(canal))}`, undefined, 8_000);

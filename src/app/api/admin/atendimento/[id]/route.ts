@@ -8,7 +8,7 @@ import { canalDoContato, contatoSocial, enviarPeloCanal, mensagensSociaisConfigu
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { setoresDe, type SetorId } from "@/lib/setores";
 import {
-  canalDoContatoRotulo, contatoRotulo, eventoAtendimento, falta0156, nomeSetor, papelAtendimento, podeTriar, podeVer, SETORES_ATENDIMENTO,
+  canalDoContatoRotulo, contatoRotulo, crmAutomatico, eventoAtendimento, falta0156, nomeSetor, papelAtendimento, podeTriar, podeVer, SETORES_ATENDIMENTO,
   type Conversa,
 } from "@/lib/atendimento";
 
@@ -146,6 +146,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         if (responsavel && responsavel !== eu) {
           await notificar(responsavel, "atencao", `Atendimento ${c.codigo} encaminhado para você`, `${c.nome || contatoRotulo(c.telefone)}${motivo ? " · " + motivo : ""}`.slice(0, 200), `/admin/atendimento?conversa=${c.id}`);
         }
+        // chegou a um setor: item no CRM do setor (0183)
+        if (setor) await crmAutomatico(c.id);
         await logAudit({ user_id: eu, acao: "atendimento_" + acao, entidade: "atendimento_conversas", entidade_id: c.id, dados_depois: { de: c.setor, para: setor || null, responsavel } });
         break;
       }
@@ -155,6 +157,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         await atualizar({ responsavel: eu });
         await eventoAtendimento({ conversa_id: c.id, acao: "assumir", autor: eu, de_user: c.responsavel, para_user: eu, de_setor: c.setor, para_setor: c.setor });
         if (c.responsavel) await notificar(c.responsavel, "info", `Atendimento ${c.codigo} foi assumido por outra pessoa`, null, `/admin/atendimento?conversa=${c.id}`);
+        // o item do CRM do setor acompanha quem assumiu (0183)
+        if (c.setor) await crmAutomatico(c.id);
         break;
       }
       case "devolver": {

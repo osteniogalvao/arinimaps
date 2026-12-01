@@ -15,13 +15,15 @@ export const metadata = { title: "Configurar atendimento" };
 export default async function ConfigurarAtendimento() {
   await exigirSetor("diretoria");
   const admin = supabaseAdmin();
-  const [{ menu, opcoes, erro }, respostas, equipe, prazo, horarios, chatSite] = await Promise.all([
+  const [{ menu, opcoes, erro }, respostas, equipe, prazo, horarios, chatSite, crmAuto] = await Promise.all([
     lerMenu(),
     admin.from("atendimento_respostas").select("id, atalho, titulo, texto, setor").order("atalho"),
     admin.from("profiles").select("user_id, nome, role, setores, atendimento_recepcao").in("role", ["admin_central", "analista_arini"]).eq("ativo", true).order("nome"),
     admin.from("settings").select("valor").eq("chave", "atendimento_prazo_minutos").maybeSingle(),
     admin.from("atendimento_setores_horario").select("setor, dias, inicio, fim, prazo_minutos, mensagem_fora"),
     admin.from("settings").select("valor").eq("chave", "atendimento_chat_site").maybeSingle(),
+    // a 0183 grava esta chave: sem ela, a tela não oferece autoatendimento nem CRM automático
+    admin.from("settings").select("valor").eq("chave", "atendimento_crm_automatico").maybeSingle(),
   ]);
   if (erro || !menu) {
     return (
@@ -49,6 +51,7 @@ export default async function ConfigurarAtendimento() {
           ...h, inicio: String(h.inicio).slice(0, 5), fim: String(h.fim).slice(0, 5),
         })) as HorarioSetor[]}
         chatSite={chatSite.data?.valor === true}
+        crmAutomatico={crmAuto.data ? crmAuto.data.valor === true : null}
         telegram={telegramConfigurado()}
         equipe={(equipe.data ?? []).map((p) => ({
           user_id: p.user_id as string, nome: (p.nome as string) || "Sem nome", diretoria: p.role === "admin_central",

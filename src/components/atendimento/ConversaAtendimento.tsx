@@ -253,7 +253,8 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
       <div className="max-h-[62vh] min-h-[360px] flex-1 space-y-2 overflow-y-auto bg-superficie-2/50 p-4">
         {linha.map((i) => i.t === "m" ? (
           <div key={"m" + i.v.id} className={"max-w-[80%] rounded-xl px-3 py-2 text-sm " + (i.v.direcao === "saida" ? "ml-auto rounded-br-sm bg-verde text-white" : "mr-auto rounded-bl-sm border border-linha bg-superficie text-texto")}>
-            <p className="whitespace-pre-wrap">{i.v.texto}</p>
+            {i.v.direcao === "entrada" && <MidiaRecebida m={i.v} />}
+            {!(i.v.direcao === "entrada" && MIDIA.includes(i.v.tipo) && i.v.texto === `[${i.v.tipo}]`) && <p className="whitespace-pre-wrap">{i.v.texto}</p>}
             <p className={"mt-0.5 text-[11px] " + (i.v.direcao === "saida" ? "text-right text-white/75" : "text-texto-2")}>
               {hora(i.v.created_at)}
               {i.v.direcao === "saida" && ` · ${i.v.enviado_por ? nomeDe.get(i.v.enviado_por) ?? "equipe" : "robô"}`}
@@ -309,4 +310,25 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
       </form>
     </div>
   );
+}
+
+/** Foto, áudio, vídeo ou documento do cliente (áudio do Carlos, 01/12/2026: "o WhatsApp não está aparecendo as fotos"). */
+const MIDIA = ["image", "audio", "video", "document", "sticker"];
+function MidiaRecebida({ m }: { m: Msg }) {
+  const [falhou, setFalhou] = useState(false);
+  if (!MIDIA.includes(m.tipo)) return null;
+  const url = `/api/admin/atendimento/midia/${m.id}`;
+  if (falhou) return <p className="text-xs text-texto-2">Arquivo indisponível no WhatsApp.</p>;
+  if (m.tipo === "image" || m.tipo === "sticker") {
+    return (
+      <a href={url} target="_blank" rel="noreferrer" className="mb-1 block">
+        {/* eslint-disable-next-line @next/next/no-img-element -- arquivo privado, servido pela própria API */}
+        <img src={url} alt="Foto enviada pelo cliente" loading="lazy" onError={() => setFalhou(true)}
+          className={"rounded-lg " + (m.tipo === "sticker" ? "size-28 object-contain" : "max-h-72 w-auto max-w-full object-cover")} />
+      </a>
+    );
+  }
+  if (m.tipo === "audio") return <audio controls preload="none" src={url} onError={() => setFalhou(true)} className="mb-1 w-64 max-w-full" />;
+  if (m.tipo === "video") return <video controls preload="metadata" src={url} onError={() => setFalhou(true)} className="mb-1 max-h-72 max-w-full rounded-lg" />;
+  return <a href={url} target="_blank" rel="noreferrer" className="mb-1 block text-sm font-semibold text-verde underline">Abrir documento enviado</a>;
 }

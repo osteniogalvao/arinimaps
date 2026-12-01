@@ -91,6 +91,8 @@ function montar({ ariLigadaNoMenu = true, respostaIa } = {}) {
       { id: "o3", ordem: 3, chave: "3", rotulo: "Financeiro", setor: "financeiro", responsavel: null, etiqueta: null, confirmacao: null, ativo: true, acao: "setor" },
       { id: "o4", ordem: 4, chave: "4", rotulo: "Jurídico", setor: "juridico", responsavel: null, etiqueta: null, confirmacao: null, ativo: true, acao: "setor" },
       { id: "o7", ordem: 7, chave: "7", rotulo: "Consultar imóveis à venda", setor: null, responsavel: null, etiqueta: null, confirmacao: null, ativo: true, acao: "ari" },
+      { id: "o5", ordem: 5, chave: "5", rotulo: "Consultar uma área (enviar a localização)", setor: null, responsavel: null, etiqueta: null, confirmacao: null, ativo: true, acao: "localizacao" },
+      { id: "o6", ordem: 6, chave: "6", rotulo: "Cotação do boi gordo", setor: null, responsavel: null, etiqueta: null, confirmacao: null, ativo: true, acao: "cotacao" },
       { id: "o0", ordem: 8, chave: "0", rotulo: "Falar com a equipe de atendimento", setor: null, responsavel: null, etiqueta: null, confirmacao: null, ativo: true, acao: "setor" },
       { id: "o9", ordem: 9, chave: "9", rotulo: "Falar com a equipe de atendimento", setor: null, responsavel: null, etiqueta: null, confirmacao: null, ativo: true, acao: "setor" },
     ],
@@ -129,6 +131,11 @@ function montar({ ariLigadaNoMenu = true, respostaIa } = {}) {
     "@/lib/notificacoes": { notificar: async (...a) => { avisos.push(a); } },
     "next/server": { after: (fn) => { pendentes.push(fn()); } },
     "@/lib/atendimento-ari": ari, "@/lib/atendimento-rotulos": rotulos, "@/lib/atendimento-horario": horario,
+    // autoatendimento (0183): a resposta real (cotações, CAR) tem testes próprios
+    "@/lib/rural/atendimento-whatsapp": {
+      pedidoAtendimento: (m) => (/boi/i.test(m.text?.body ?? "") ? { tipo: "cotacao", termo: "boi gordo" } : null),
+      respostaAtendimento: async (p) => ({ texto: `Cotação de ${p.termo ?? "hoje"}: R$ 300,00/@` }),
+    },
   });
   let n = 0;
   async function recebe(telefone, texto, nome = "Cliente Teste", extra = {}) {
@@ -318,6 +325,23 @@ test("caiu na caixa central sem ninguém assumir e depois escolhe uma opção: e
   const n = s2.enviados.length;
   await recebe(s2, "5534988880027", "obrigado");
   assert.equal(s2.enviados.length, n);
+});
+
+test("autoatendimento do menu (0183): cotação responde na hora, localização pede o ponto; nenhum vai para fila", async () => {
+  const s = montar();
+  const tel = "5534988880031";
+  await recebe(s, tel, "Oi");
+  assert.match(s.enviados.at(-1).texto, /\*6\* - Cotação do boi gordo/);
+  let c = await recebe(s, tel, "6");
+  assert.match(s.enviados.at(-1).texto, /Cotação de boi gordo: R\$ 300,00/);
+  assert.match(s.enviados.at(-1).texto, /responda \*menu\*/);
+  assert.equal(c.setor ?? null, null, "autoatendimento não encaminha a setor");
+  assert.equal(c.menu_respondido_em ?? null, null, "continua no menu");
+  await recebe(s, tel, "5");
+  assert.match(s.enviados.at(-1).texto, /Localização/);
+  // depois do autoatendimento, ainda pode escolher um setor
+  c = await recebe(s, tel, "3");
+  assert.equal(c.setor, "financeiro");
 });
 
 function recebe(s, tel, texto) { return s.recebe(tel, texto); }
