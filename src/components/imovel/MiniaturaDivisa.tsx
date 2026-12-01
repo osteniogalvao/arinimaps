@@ -19,8 +19,29 @@ const px = (lng: number, lat: number, z: number) => {
   return [((lng + 180) / 360) * n, ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n];
 };
 
-function aneisDe(g: GeoDivisa): Anel[] {
-  return g.type === "Polygon" ? [g.coordinates[0]] : g.coordinates.map((p) => p[0]);
+const coordOk = (c: unknown): c is number[] =>
+  Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[1] as number) < 85;
+
+/**
+ * Contornos externos da divisa. Tolerante a dado torto (ponto, linha,
+ * coleção, polígono vazio): o que não for área vira lista vazia e a
+ * miniatura simplesmente não aparece, em vez de derrubar a página inteira.
+ */
+function aneisDe(g: GeoDivisa | null | undefined): Anel[] {
+  if (!g || !Array.isArray((g as { coordinates?: unknown }).coordinates)) return [];
+  const brutos: unknown[] = g.type === "Polygon" ? [g.coordinates[0]]
+    : g.type === "MultiPolygon" ? g.coordinates.map((p) => (Array.isArray(p) ? p[0] : null))
+    : [];
+  return brutos
+    .map((a) => (Array.isArray(a) ? a.filter(coordOk) : []))
+    .filter((a) => a.length >= 3);
+}
+
+/** min/max sem espalhar o array (divisa com muitos vértices estoura a pilha). */
+function limites(valores: number[]) {
+  let min = Infinity, max = -Infinity;
+  for (const v of valores) { if (v < min) min = v; if (v > max) max = v; }
+  return [min, max] as const;
 }
 
 export default function MiniaturaDivisa({
@@ -33,21 +54,23 @@ export default function MiniaturaDivisa({
   if (!todos.length) return null;
 
   // largura do terreno em pixels no zoom 0 → zoom em que ele ocupa ~420 px
-  const [ax, ay] = px(Math.min(...todos.map((c) => c[0])), Math.max(...todos.map((c) => c[1])), 0);
-  const [bx, by] = px(Math.max(...todos.map((c) => c[0])), Math.min(...todos.map((c) => c[1])), 0);
+  const [minLng, maxLng] = limites(todos.map((c) => c[0]));
+  const [minLat, maxLat] = limites(todos.map((c) => c[1]));
+  const [ax, ay] = px(minLng, maxLat, 0);
+  const [bx, by] = px(maxLng, minLat, 0);
   const larg0 = Math.max(bx - ax, (by - ay) * proporcao, 1e-9);
   const z = Math.max(3, Math.min(soContorno ? 22 : 17, Math.floor(Math.log2(420 / larg0))));
 
   const pts = aneis.map((a) => a.map(([lng, lat]) => px(lng, lat, z)));
-  const xs = pts.flat().map((p) => p[0]);
-  const ys = pts.flat().map((p) => p[1]);
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const [x0, x1] = limites(pts.flat().map((p) => p[0]));
+  const [y0, y1] = limites(pts.flat().map((p) => p[1]));
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
   // lote pequeno no zoom máximo do satélite: mostra o entorno (a quadra) em
   // vez de esticar a imagem — no mínimo 360 px de janela
   const w = Math.max(
-    (Math.max(...xs) - Math.min(...xs)) / 0.6,
-    ((Math.max(...ys) - Math.min(...ys)) / 0.7) * proporcao,
+    (x1 - x0) / 0.6,
+    ((y1 - y0) / 0.7) * proporcao,
     soContorno ? 0 : 360,
   );
   const h = w / proporcao;
