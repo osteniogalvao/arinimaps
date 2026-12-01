@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { lerConfiguracoes, numero } from "@/lib/settings";
 import { emailDoProfile, sendEmail } from "@/lib/notify";
 import { formatBRL } from "@/lib/format";
+import { urlDoSite } from "@/lib/compartilhar";
 
 /**
  * Demanda sem imóvel (roadmap 5.16 · Fluxograma §12): o cliente não gostou de
@@ -71,7 +72,7 @@ export async function casarDemandas(propertyId: string): Promise<number> {
     const { data: jaFeitos } = await admin.from("demanda_matches").select("demanda_id")
       .eq("property_id", propertyId).in("demanda_id", casadas.map((d) => d.id));
     const feitos = new Set((jaFeitos ?? []).map((m) => m.demanda_id));
-    const site = process.env.NEXT_PUBLIC_SITE_URL ?? "";
+    const site = urlDoSite();
     const pendentes = casadas.filter((x) => !feitos.has(x.id));
     if (!pendentes.length) return 0;
 

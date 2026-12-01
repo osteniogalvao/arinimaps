@@ -1,4 +1,5 @@
 import { numero, texto } from "@/lib/settings";
+import { urlDoSite } from "@/lib/compartilhar";
 
 export type Secao = { titulo: string; itens: string[] };
 
@@ -51,7 +52,7 @@ export function dados(cfg: Record<string, unknown>) {
     protecao: numero(cfg, "juridico_protecao_meses", 12),
     foro: texto(cfg, "juridico_foro", falta("comarca do foro")),
     encarregado: texto(cfg, "juridico_encarregado_email", texto(cfg, "email_contato", falta("e-mail do encarregado de dados"))),
-    site: process.env.NEXT_PUBLIC_SITE_URL ?? "",
+    site: urlDoSite(),
   };
 }
 

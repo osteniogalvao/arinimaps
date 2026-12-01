@@ -4,6 +4,7 @@ import { emailDoProfile, sendEmail } from "@/lib/notify";
 import { ARQUIVOS_ACEITOS, STATUS_SOLICITACAO_LABEL, type ArquivoSolicitacao, type StatusSolicitacao } from "./solicitacoes";
 import { urlArquivo } from "@/lib/seguranca/link-arquivo";
 import { tipoReal } from "@/lib/seguranca/arquivos";
+import { urlDoSite } from "@/lib/compartilhar";
 
 /**
  * Peças de servidor das solicitações cartográficas: referência (CAR/lote)
@@ -143,7 +144,7 @@ export async function avisarSolicitante(
   try {
     const email = await emailDoProfile(req.user_id);
     if (!email) return;
-    const site = process.env.NEXT_PUBLIC_SITE_URL ?? "";
+    const site = urlDoSite();
     const assunto = status
       ? `Solicitação ${req.protocolo}: ${STATUS_SOLICITACAO_LABEL[status]}`
       : `Solicitação ${req.protocolo}: resposta da equipe de cartografia`;

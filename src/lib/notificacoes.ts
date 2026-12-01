@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { emailDoProfile, sendEmail } from "@/lib/notify";
+import { urlDoSite } from "@/lib/compartilhar";
 
 export type Nivel = "info" | "atencao" | "critico";
 
@@ -17,7 +18,7 @@ export async function notificar(userId: string | null | undefined, nivel: Nivel,
     });
     if (error) return;
     if (nivel === "critico") {
-      const site = process.env.NEXT_PUBLIC_SITE_URL ?? "";
+      const site = urlDoSite();
       await sendEmail(await emailDoProfile(userId), titulo, `${texto ?? ""}\n\n${link ? site + link : ""}`.trim());
       await supabaseAdmin().from("notificacoes").update({ email_em: new Date().toISOString() })
         .eq("user_id", userId).eq("titulo", titulo.slice(0, 200)).is("email_em", null);
