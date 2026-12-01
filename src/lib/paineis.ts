@@ -36,6 +36,8 @@ export const MENU_CRM: ItemCrm[] = [
   { href: "/admin/painel-crm", rotulo: "Dashboard", setores: [] },
   { href: "/admin/imoveis", rotulo: "Captação", setores: ["operacoes"] },
   { href: "/admin/marketing/fluxo", rotulo: "Marketing", setores: ["marketing", "operacoes", "diretoria"] },
+  // auditoria 01/12/2026: "Integrações" do Marketing no antigo (aqui, Tags e pixels)
+  { href: "/admin/marketing/tags", rotulo: "Integrações", setores: ["marketing", "marketing_trafego"] },
   { href: "/admin/consulta-imoveis", rotulo: "Imóveis", setores: ["comercial", "operacoes", "marketing"] },
   { href: "/admin/proprietarios", rotulo: "Proprietários", setores: ["operacoes", "comercial", "juridico"] },
   { href: "/admin/corretores", rotulo: "Corretores", setores: ["comercial", "diretoria"] },
@@ -50,9 +52,15 @@ export const MENU_CRM: ItemCrm[] = [
   // áudio do Carlos, 01/12/2026: cada setor com o seu CRM, delegar e receber automático
   { href: "/admin/crm", rotulo: "CRMs dos setores", setores: [] },
   { href: "/admin/tarefas", rotulo: "Tarefas", setores: [] },
-  { href: "/admin/agenda", rotulo: "Agenda", setores: ["comercial"] },
+  // auditoria 01/12/2026: no antigo a Agenda era de todos os setores
+  { href: "/admin/agenda-setores", rotulo: "Agenda", setores: [] },
+  { href: "/admin/agenda", rotulo: "Agenda comercial", setores: ["comercial"] },
   { href: "/admin/financeiro/imovel", rotulo: "Financ. Imóvel", setores: ["financeiro"] },
   { href: "/admin/financeiro", rotulo: "Financ. Empresa", setores: ["financeiro"] },
+  // auditoria 01/12/2026: despesas, caixa e resultado eram do Financ. Empresa do antigo
+  { href: "/admin/registros/despesas", rotulo: "Despesas", setores: ["financeiro", "diretoria"] },
+  { href: "/admin/financeiro/caixa", rotulo: "Caixa", setores: ["financeiro", "diretoria"] },
+  { href: "/admin/financeiro/resultado", rotulo: "Resultado", setores: ["financeiro", "diretoria"] },
   { href: "/admin/comissoes", rotulo: "Comissões", setores: ["financeiro"] },
   { href: "/admin/financeiro/alugueis", rotulo: "Aluguéis", setores: ["financeiro", "diretoria"] },
   { href: "/admin/relatorios", rotulo: "Relatórios", setores: ["diretoria"] },
@@ -71,7 +79,8 @@ export const MENU_CRM: ItemCrm[] = [
  * dois painéis.
  */
 export const TELAS_CRM = new Set(
-  MENU_CRM.map((i) => i.href).filter((h) => !["/admin/chat", "/admin/ponto", "/admin/notificacoes", "/admin/crm", "/admin/tarefas"].includes(h))
+  MENU_CRM.map((i) => i.href).filter((h) => !["/admin/chat", "/admin/ponto", "/admin/notificacoes", "/admin/crm", "/admin/tarefas", "/admin/agenda-setores",
+    "/admin/registros/despesas", "/admin/financeiro/caixa", "/admin/financeiro/resultado", "/admin/marketing/tags"].includes(h))
 );
 
 /**
