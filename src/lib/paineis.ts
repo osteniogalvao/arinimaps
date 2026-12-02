@@ -134,3 +134,12 @@ export function ehTelaCrm(href: string): boolean {
 export function menuCrm(setores: SetorId[]): ItemCrm[] {
   return MENU_CRM.filter((i) => i.setores.length === 0 || i.setores.some((s) => setores.includes(s)));
 }
+
+/**
+ * Colaborador (quem não é da Diretoria) não vê os três painéis: entra direto
+ * no painel do setor dele, com um menu só das telas dos setores em que atua
+ * (áudio do Carlos, 02/12/2026 11h27: "o colaborador tem que ter a visão
+ * somente do CRM de utilização dele, a aba dele").
+ */
+export const ehColaborador = (setores: SetorId[]) => !setores.includes("diretoria");
+export const inicioColaborador = (setores: SetorId[]) => (setores.length ? `/admin/setor/${setores[0]}` : "/admin/tarefas");

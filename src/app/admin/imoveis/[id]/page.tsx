@@ -52,11 +52,11 @@ function Item({ estado, icone, children }: { estado: Estado; icone?: LucideIcon;
 }
 
 /** Seção do dossiê do imóvel: cartão com título no padrão do site. */
-function Bloco({ titulo, subtitulo, children, className = "" }: {
-  titulo: string; subtitulo?: React.ReactNode; children: React.ReactNode; className?: string;
+function Bloco({ titulo, subtitulo, children, className = "", id }: {
+  titulo: string; subtitulo?: React.ReactNode; children: React.ReactNode; className?: string; id?: string;
 }) {
   return (
-    <section className={`cartao p-6 space-y-4 ${className}`}>
+    <section id={id} className={`cartao scroll-mt-24 p-6 space-y-4 ${className}`}>
       <div>
         <h2 className="lp-display text-xl md:text-2xl text-texto">{titulo}</h2>
         {subtitulo && <p className="mt-1.5 text-[0.95rem] leading-relaxed text-texto-2">{subtitulo}</p>}
@@ -229,7 +229,7 @@ export default async function AnaliseImovel
           quadro={(autorizacao?.termo_aceito as import("@/lib/juridico").Documento | null)?.secoes?.[0]?.itens ?? null} />
       </Bloco>
 
-      <Bloco titulo="Captação e observações dos setores">
+      <Bloco id="observacoes" titulo="Captação e observações dos setores">
         <FichaSetores id={p.id} captador={(rFicha.data?.captador_user_id as string | null) ?? null} placa={(rFicha.data?.placa_status as string) ?? "nao_colocada"}
           equipe={(rEquipe.data ?? []).map((x) => ({ user_id: x.user_id as string, nome: (x.nome as string) || "Sem nome" }))}
           observacoes={observacoes} meusSetores={eu.setores} nomesSetor={Object.fromEntries(SETORES.map((st) => [st.id, st.nome]))}
@@ -381,7 +381,7 @@ export default async function AnaliseImovel
         {p.car_codigo && <div className="mt-5 border-t border-linha pt-4"><MatriculaSigef cod={p.car_codigo} /></div>}
       </Bloco>
 
-      <Bloco titulo="Documentos">
+      <Bloco id="documentos" titulo="Documentos">
         <DocumentosImovel propertyId={p.id} podeConferir={decide || eu.setores.includes("juridico")} />
       </Bloco>
 
@@ -390,7 +390,7 @@ export default async function AnaliseImovel
         <MinhaAreaCliente propertyId={p.id} somenteLeitura />
       </Bloco>
 
-      <PainelFluxoImovel propertyId={p.id} />
+      <div id="divulgacao" className="scroll-mt-24"><PainelFluxoImovel propertyId={p.id} /></div>
 
       {!["vendido", "historico", "reprovado", "inativo"].includes(p.status) && (eu.role === "admin_central" || decide || eu.setores.includes("comercial")) && (
         <Bloco titulo="Vendido" subtitulo="Vendeu? Tire o anúncio do ar e guarde o valor real da venda. O valor não aparece no site: alimenta a avaliação da região.">
@@ -398,7 +398,7 @@ export default async function AnaliseImovel
         </Bloco>
       )}
 
-      <Bloco titulo="Decisão" className="border-l-4 border-l-verde">
+      <Bloco id="decisao" titulo="Aprovação da Matriz" className="border-l-4 border-l-verde">
         {decide ? <DecisaoBotoes propertyId={p.id} status={p.status} />
           : <p className="text-sm text-texto-2">A decisão sobre o anúncio é do setor de Operações. Para pedir um ajuste, use a conversa abaixo.</p>}
       </Bloco>

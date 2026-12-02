@@ -84,10 +84,13 @@ export default async function PainelCrm() {
       </section>}
 
       <Indicadores itens={[
-        { rotulo: "Imóveis", valor: imoveis, icone: Building2, href: pode("/admin/consulta-imoveis") },
+        // "Imóveis" contava todos os cadastrados (41) e abria a Consulta, que só lista os disponíveis (4):
+        // o Carlos entendeu que eram 41 para aprovar (vídeo de 02/12/2026). Agora o rótulo diz o que é e abre a lista completa.
+        { rotulo: "Imóveis cadastrados", valor: imoveis, icone: Building2, href: pode("/admin/imoveis") ?? pode("/admin/consulta-imoveis"),
+          nota: `${porEtapa.filter(([st]) => ["aprovado", "publicado", "em_negociacao"].includes(st)).reduce((n, [, q]) => n + q, 0)} disponíveis para venda` },
         { rotulo: "Leads ativos", valor: leads, icone: Users, href: pode("/admin/leads") },
         { rotulo: "Aprovações pendentes", valor: analise + marketing, icone: FileCheck2, destaque: analise + marketing > 0,
-          href: pode("/admin/aprovacoes") ?? pode("/admin/imoveis"), nota: `${analise} anúncio(s) · ${marketing} no marketing` },
+          href: user.setores.includes("diretoria") ? "/admin/setor/diretoria#imoveis" : user.setores.includes("operacoes") ? "/admin/setor/operacoes#imoveis" : pode("/admin/aprovacoes") ?? pode("/admin/imoveis"), nota: `${analise} anúncio(s) · ${marketing} no marketing` },
         { rotulo: "Contas vencidas", valor: vencidas, icone: CircleAlert, destaque: vencidas > 0, href: pode("/admin/financeiro") },
       ]} />
 

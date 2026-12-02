@@ -216,15 +216,18 @@ export default function AdminShell({
   // o menu mostra só os setores do membro; a trava de verdade é no servidor
   // numa tela do CRM (o Atendimento, por exemplo, aberto por um aviso) o menu
   // é o do CRM, mesmo que a pessoa tenha escolhido o Sistema completo
-  const noCrm = painel === "crm" || painel === "atendimento" || ehTelaCrm(caminho);
+  // Colaborador (não é da Diretoria): um menu só, com tudo dos setores dele, sem "Trocar painel"
+  // (áudio do Carlos, 02/12/2026 11h27). Os três painéis ficam para a Diretoria.
+  const colaborador = !setores.includes("diretoria");
+  const noCrm = !colaborador && (painel === "crm" || painel === "atendimento" || ehTelaCrm(caminho));
   // painel do Atendimento: o menu lateral é o do próprio atendimento (CascaAtendimento)
   const noAtendimento = ehTelaAtendimento(caminho);
   // Sistema completo: as telas do CRM saem do menu (moram no painel do CRM);
   // setor que fica sem nenhuma tela além do painel e da equipe some do menu
-  const semCrm = (itens: ItemMenu[]) => itens.filter((i) => !ehTelaCrm(i.href));
-  const telasSistema = (st: Setor) => telasDoSetor(st).filter((i) => !ehTelaCrm(i.href));
+  const semCrm = (itens: ItemMenu[]) => colaborador ? itens.filter((i) => i.href !== "/admin") : itens.filter((i) => !ehTelaCrm(i.href));
+  const telasSistema = (st: Setor) => colaborador ? telasDoSetor(st) : telasDoSetor(st).filter((i) => !ehTelaCrm(i.href));
   const meusSetores = SETORES.filter((st) => setores.includes(st.id))
-    .filter((st) => semCrm(st.itens).length > 0);
+    .filter((st) => colaborador || semCrm(st.itens).length > 0);
   const menuDoCrmAgrupado: (ItemMenu & { grupo: GrupoCrm })[] = [
     ...menuCrm(setores).map((i) => ({ href: i.href, rotulo: i.rotulo, icone: "", grupo: i.grupo })),
     // gestor de setor: a equipe do setor no lugar de "Usuários" (que é da Diretoria)
@@ -328,7 +331,7 @@ export default function AdminShell({
 
   const navegacaoSistema = (
     <div className="space-y-1">
-      {trocarPainel}
+      {!colaborador && trocarPainel}
       {tituloBloco("Meu dia")}
       <div className="space-y-0.5">
         {semCrm(GERAL).map((i) => linkMenu(i, "g" + i.href, ICONE_ITEM[i.href] ?? Circle, aceso(i.href)))}
