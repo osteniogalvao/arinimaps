@@ -94,9 +94,16 @@ export const ABAS_CRM: Record<string, Aba[]> = {
     { href: "/admin/registros/parceiros", rotulo: "Parceiros", setores: ["comercial", "diretoria"] },
     { href: "/admin/registros/documentos-clientes", rotulo: "Documentos", setores: ["comercial", "juridico", "diretoria"] },
   ],
+  // Setor 02 Jurídico (documentos do Carlos, 02/12/2026): Painel, Entrada / A conferir,
+  // Contratos (quadro e lista por categoria), Documentos (pastas), Prazos e LGPD
   "/admin/juridico": [
-    { href: "/admin/juridico", rotulo: "Jurídico", setores: ["juridico"] },
-    { href: "/admin/registros/contratos", rotulo: "Contratos", setores: ["juridico", "comercial", "operacoes", "diretoria"] },
+    { href: "/admin/juridico", rotulo: "Painel", setores: ["juridico"] },
+    { href: "/admin/juridico/entrada", rotulo: "A conferir", setores: ["juridico", "diretoria"] },
+    { href: "/admin/juridico/contratos", rotulo: "Contratos", setores: ["juridico", "comercial", "operacoes", "diretoria"] },
+    { href: "/admin/juridico/pastas", rotulo: "Documentos (pastas)", setores: ["juridico", "diretoria"] },
+    { href: "/admin/juridico/prazos", rotulo: "Prazos e vencimentos", setores: ["juridico", "diretoria"] },
+    { href: "/admin/juridico/lgpd", rotulo: "LGPD", setores: ["juridico"] },
+    { href: "/admin/registros/contratos", rotulo: "Cadastrar contrato", setores: ["juridico", "comercial", "operacoes", "diretoria"] },
   ],
   "/admin/leads": [
     { href: "/admin/leads", rotulo: "Leads", setores: ["comercial"] },

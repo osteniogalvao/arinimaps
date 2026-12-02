@@ -25,6 +25,7 @@ export default async function EquipeDoSetor({ params }: PageProps<"/admin/setor/
   return (
     <div className="space-y-8">
       <CabecalhoPagina eyebrow={`Setor · ${setor.nome}`} titulo="Equipe do setor"
+        acoes={organiza || diretoria ? <a href="/admin/ponto/ausencias" className="btn-contorno px-4 py-2.5 text-sm">Ausências e atestados</a> : undefined}
         subtitulo={organiza
           ? "Quem trabalha neste setor. Adicione pessoas por link ou com senha provisória: cada uma entra só nas telas deste setor."
           : "Quem trabalha neste setor e com qual função. Quem adiciona pessoas é o gestor do setor ou a Diretoria."} />

@@ -393,13 +393,13 @@ RECURSOS.push(
   },
   {
     id: "contratos", tabela: "contratos_gerais", titulo: "Contratos", singular: "contrato", eyebrow: "Jurídico",
-    descricao: "Contratos de captação, exclusividade, venda, parceria e permuta, com a situação da assinatura e a validade (no CRM antigo: Jurídico > Contratos). Locação fica em Contratos de locação.",
+    descricao: "Cadastro dos contratos de captação, exclusividade, compra e venda, permuta, locação e parceria. Depois de cadastrado, o contrato anda pelas etapas em Jurídico > Contratos (Entrada até Ativo), com a lista de documentos, o ITBI e o aviso de vencimento. O aluguel mensal continua em Contratos de locação (Aluguéis).",
     ler: ["juridico", "comercial", "operacoes", "diretoria"], escrever: ["juridico", "diretoria"],
     codigo: "codigo", tituloColuna: "partes", autorColuna: "criado_por", ordem: { coluna: "created_at" }, busca: ["codigo", "partes"],
     status: { coluna: "status", rotulos: { rascunho: "Rascunho", enviado: "Enviado para assinar", assinado: "Assinado", cancelado: "Cancelado" }, abertos: ["rascunho", "enviado"], editaveis: ["rascunho", "enviado", "assinado"] },
     campos: [
       { nome: "tipo", rotulo: "Tipo", tipo: "select", obrigatorio: true, lista: true, opcoes: [
-        ["captacao", "Captação"], ["exclusividade", "Exclusividade"], ["venda", "Venda"], ["parceria", "Parceria"], ["permuta", "Permuta"], ["outro", "Outro"]] },
+        ["captacao", "Captação"], ["exclusividade", "Exclusividade"], ["venda", "Compra e venda"], ["parceria", "Parceria"], ["permuta", "Permuta"], ["locacao", "Locação"], ["outro", "Outro"]] },
       { nome: "property_id", rotulo: "Imóvel", tipo: "ref", ref: { tabela: "properties", rotulo: "codigo", extra: "titulo" }, lista: true },
       { nome: "partes", rotulo: "Partes (nomes)", tipo: "texto", obrigatorio: true },
       { nome: "valor", rotulo: "Valor", tipo: "dinheiro", lista: true },

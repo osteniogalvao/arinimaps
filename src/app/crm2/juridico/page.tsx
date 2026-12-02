@@ -50,6 +50,13 @@ export default async function JuridicoCrm2({ searchParams }: { searchParams: Pro
         <h1 className="font-display text-3xl text-arini">Jurídico</h1>
         <p className="text-muted-foreground mt-1">Análise documental de imóveis e documentos de clientes.</p>
       </div>
+      {/* Setor 02 Jurídico (documentos do Carlos, 02/12/2026): as mesmas telas da versão 1 */}
+      <nav className="flex flex-wrap gap-2">
+        {[["/crm2/juridico/entrada", "A conferir"], ["/crm2/juridico/contratos", "Contratos (quadro por etapa)"], ["/crm2/juridico/pastas", "Documentos (pastas)"],
+          ["/crm2/juridico/prazos", "Prazos e vencimentos"], ["/crm2/juridico/lgpd", "LGPD"]].map(([href, rotulo]) => (
+          <Link key={href} href={href} className="rounded-full border border-arini/30 px-4 py-1.5 text-sm text-arini hover:bg-arini/10">{rotulo}</Link>
+        ))}
+      </nav>
       <div className="grid md:grid-cols-5 gap-4">
         <Kpi label="Imóveis aprovados" valor={conta(["aprovado"])} cor="text-emerald-700" />
         <Kpi label="Em análise/pendente" valor={conta(["em_analise", "pendente"])} cor="text-amber-600" />
@@ -106,7 +113,7 @@ export default async function JuridicoCrm2({ searchParams }: { searchParams: Pro
         <TabsContent value="contratos">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle>Contratos</CardTitle>
-              <Link href="/crm2/r/contratos" className="text-sm text-arini hover:text-gold-dark">Cadastrar e gerenciar →</Link></CardHeader>
+              <span className="flex gap-4"><Link href="/crm2/juridico/contratos" className="text-sm text-arini hover:text-gold-dark">Quadro por etapa →</Link><Link href="/crm2/r/contratos" className="text-sm text-arini hover:text-gold-dark">Cadastrar →</Link></span></CardHeader>
             <CardContent className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="text-left text-xs uppercase text-muted-foreground"><tr><th className="py-2">Código</th><th>Tipo</th><th>Partes</th><th>Validade</th><th>Status</th></tr></thead>

@@ -35,6 +35,8 @@ const MAPA: { de: string; para: string; exato?: boolean }[] = [
   { de: "/admin/oportunidades", para: "/crm2/leads" },
   { de: "/admin/aprovacoes", para: "/crm2/aprovacoes" },
   { de: "/admin/consulta-imoveis", para: "/crm2/consulta-imoveis" },
+  { de: "/admin/juridico", para: "/crm2/juridico" },
+  { de: "/admin/ponto/ausencias", para: "/crm2/ponto/ausencias" },
 ];
 
 export function paraVersao2(href: string): string | null {

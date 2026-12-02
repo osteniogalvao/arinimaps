@@ -49,3 +49,19 @@ export function montarEspelho(mes: string, marcacoes: Marcacao[], jornada: Jorna
   }
   return dias.reverse();
 }
+
+/**
+ * Dias abonados por ajustes aprovados: "abono" (um dia) e "atestado" (do
+ * primeiro ao último dia do período, migration 0188).
+ */
+export function diasAbonados(ajustes: { tipo: string; data: string; data_fim?: string | null }[]): Set<string> {
+  const out = new Set<string>();
+  for (const a of ajustes) {
+    if (a.tipo === "abono") out.add(String(a.data));
+    if (a.tipo !== "atestado") continue;
+    const ini = new Date(`${a.data}T12:00:00Z`);
+    const fim = new Date(`${a.data_fim || a.data}T12:00:00Z`);
+    for (let d = ini, n = 0; d <= fim && n < 120; d = new Date(d.getTime() + 86_400_000), n++) out.add(d.toISOString().slice(0, 10));
+  }
+  return out;
+}

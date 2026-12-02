@@ -3,7 +3,8 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirSetor } from "@/lib/setores-servidor";
 import { lerConfiguracoes } from "@/lib/settings";
 import { documentos } from "@/lib/juridico";
-import { ExternalLink, FilePen, FileSignature, Shield, TriangleAlert } from "lucide-react";
+import { ExternalLink, FilePen, FileSignature, FolderOpen, Inbox, Scale, Shield, TriangleAlert } from "lucide-react";
+import { lerContratosJuridico } from "@/lib/juridico-servidor";
 import { Etiqueta } from "@/components/ui/Pagina";
 import { CabecalhoSetor, Indicadores, Secao, TarefasDoSetor, contar, dataBR, dataHoraBR } from "@/components/admin/Painel";
 import { CODIGO, LISTA, LISTA_VAZIA, TABELA, TABELA_CAIXA, TBODY, TH, THEAD, TR } from "@/components/admin/estilos";
@@ -34,10 +35,15 @@ export default async function PainelJuridico() {
       .order("created_at", { ascending: false }).limit(20),
     contar("lgpd_requests", (q) => q.in("status", ["recebido", "em_analise"])),
     contar("profiles", (q) => q.is("aceite_termos_versao", null).not("role", "in", "(admin_central,analista_arini)")),
-    // contratos cadastrados pela equipe (0184): exclusividades vencendo em 30 dias, como no CRM antigo
-    admin.from("contratos_gerais").select("id, codigo, partes, validade, status, property:properties(codigo, titulo)")
-      .eq("tipo", "exclusividade").neq("status", "cancelado").gte("validade", hoje).lte("validade", em30).order("validade").limit(50),
+    // contratos do Jurídico (0184 + 0188): etapas, documentos e exclusividade vencendo
+    lerContratosJuridico(),
   ]);
+  const [aConferir, nArquivos] = await Promise.all([
+    contar("juridico_entrada", (q) => q.in("status", ["nova", "em_conferencia", "pendente"])),
+    contar("juridico_arquivos", (q) => q.is("apagado_em", null)),
+  ]);
+  const exclusVencendo = exclusividades.contratos.filter((c) => c.vencendo).sort((a, b) => (a.validade ?? "") < (b.validade ?? "") ? -1 : 1);
+  const emAndamento = exclusividades.contratos.filter((c) => c.etapa !== "ativo").length;
 
   const docs = documentos(cfg);
   const faltando = docs.flatMap((d) => d.secoes.flatMap((s) => s.itens)).filter((i) => i.includes("〔")).length;
@@ -63,6 +69,13 @@ export default async function PainelJuridico() {
       <CabecalhoSetor setor="juridico">
         <Link href="/termos" target="_blank" className="btn-contorno inline-flex items-center gap-2 px-4 py-2.5 text-sm"><ExternalLink className="size-4" /> Ver os termos publicados</Link>
       </CabecalhoSetor>
+
+      <Indicadores itens={[
+        { rotulo: "A conferir", icone: Inbox, valor: aConferir, href: "/admin/juridico/entrada", destaque: aConferir > 0, nota: "documentos que chegaram dos setores" },
+        { rotulo: "Contratos em andamento", icone: Scale, valor: emAndamento, href: "/admin/juridico/contratos", nota: "da Entrada até Enviado para assinar" },
+        { rotulo: "Exclusividade vencendo", icone: TriangleAlert, valor: exclusVencendo.length, href: "/admin/juridico/prazos", destaque: exclusVencendo.length > 0, nota: `aviso ${exclusividades.avisoPadrao} dias antes` },
+        { rotulo: "Documentos (pastas)", icone: FolderOpen, valor: nArquivos, href: "/admin/juridico/pastas", nota: "arquivo oficial do Jurídico" },
+      ]} />
 
       <Indicadores itens={[
         { rotulo: "Pedidos LGPD em aberto", icone: Shield, valor: lgpdAbertos, href: "/admin/juridico/lgpd", destaque: lgpdAbertos > 0 },
@@ -138,20 +151,17 @@ export default async function PainelJuridico() {
         </div>
       </Secao>
 
-      {!exclusividades.error && (
-        <Secao titulo="Exclusividades vencendo (próximos 30 dias)">
+      {!exclusividades.semMigration && (
+        <Secao titulo="Termos de exclusividade vencendo">
           <div className={LISTA}>
-            {(exclusividades.data ?? []).map((x) => {
-              const im = x.property as unknown as { codigo: string; titulo: string } | null;
-              return (
-                <Link key={x.id} href={`/admin/registros/contratos?q=${encodeURIComponent(x.codigo)}`}
-                  className="flex items-center justify-between gap-4 px-5 py-3.5 text-[0.95rem] transition-colors hover:bg-superficie-2/70">
-                  <span className="font-medium text-texto">{im ? `${im.codigo} · ${im.titulo}` : x.partes}<span className="font-normal text-sm text-texto-2"> · {x.codigo}</span></span>
-                  <Etiqueta tom="ouro">vence {dataBR(x.validade)}</Etiqueta>
-                </Link>
-              );
-            })}
-            {!exclusividades.data?.length && <p className={LISTA_VAZIA}>Nenhuma exclusividade vence nos próximos 30 dias. <Link href="/admin/registros/contratos" className="text-verde underline">Ver contratos</Link></p>}
+            {exclusVencendo.map((x) => (
+              <Link key={x.id} href={`/admin/juridico/contratos/${x.id}`}
+                className="flex items-center justify-between gap-4 bg-critico/10 px-5 py-3.5 text-[0.95rem] transition-colors hover:bg-critico/15">
+                <span className="font-medium text-texto">{x.imovel ?? x.partes}<span className="font-normal text-sm text-texto-2"> · {x.codigo}</span></span>
+                <Etiqueta tom="critico">{(x.diasParaVencer ?? 0) < 0 ? `venceu em ${dataBR(x.validade)}` : `vence ${dataBR(x.validade)}`}</Etiqueta>
+              </Link>
+            ))}
+            {!exclusVencendo.length && <p className={LISTA_VAZIA}>Nenhum termo de exclusividade perto de vencer. <Link href="/admin/juridico/contratos" className="text-verde underline">Ver contratos</Link></p>}
           </div>
         </Secao>
       )}

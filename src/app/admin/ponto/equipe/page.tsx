@@ -7,8 +7,9 @@ import { Secao } from "@/components/admin/Painel";
 import { LISTA, LISTA_VAZIA } from "@/components/admin/estilos";
 import DecidirAjuste from "@/components/ponto/DecidirAjuste";
 import JornadaForm from "@/components/ponto/JornadaForm";
+import { urlArquivo } from "@/lib/seguranca/link-arquivo";
 
-const AJUSTE_LABEL: Record<string, string> = { incluir: "Incluir marcação", desconsiderar: "Desconsiderar marcação", abono: "Abonar o dia" };
+const AJUSTE_LABEL: Record<string, string> = { incluir: "Incluir marcação", desconsiderar: "Desconsiderar marcação", abono: "Abonar o dia", atestado: "Atestado médico" };
 
 /** Ponto da equipe (Diretoria): quem já marcou hoje, ajustes para decidir e jornadas. */
 export default async function PontoEquipe() {
@@ -29,7 +30,7 @@ export default async function PontoEquipe() {
 
   return (
     <div className="max-w-6xl space-y-8">
-      <CabecalhoPagina eyebrow="Diretoria" titulo="Ponto da equipe"
+      <CabecalhoPagina eyebrow="Diretoria" titulo="Ponto da equipe" acoes={<a href="/admin/ponto/ausencias" className="btn-contorno px-4 py-2.5 text-sm">Ausências e atestados</a>}
         subtitulo="Marcações não se alteram: correção só por ajuste aprovado, e cada marcação guarda o código da anterior. Para valer como ponto oficial perante a fiscalização (Portaria 671/2021), o sistema ainda precisa do registro no INPI e do certificado; até lá, use como controle interno." />
 
       <Secao titulo="Ajustes para decidir">
@@ -39,8 +40,9 @@ export default async function PontoEquipe() {
               <span className="min-w-0">
                 <span className="font-medium text-texto">{nome.get(a.user_id)} · {AJUSTE_LABEL[a.tipo]}</span>
                 <span className="mt-0.5 block text-xs text-texto-2">
-                  {new Date(`${a.data}T12:00:00`).toLocaleDateString("pt-BR")}{a.horario ? ` às ${horaSP(a.horario)}` : ""} · {a.motivo}
+                  {new Date(`${a.data}T12:00:00`).toLocaleDateString("pt-BR")}{a.data_fim && a.data_fim !== a.data ? ` a ${new Date(`${a.data_fim}T12:00:00`).toLocaleDateString("pt-BR")}` : ""}{a.horario ? ` às ${horaSP(a.horario)}` : ""} · {a.motivo}
                 </span>
+                {a.anexo_path && <a href={urlArquivo(a.anexo_path)} target="_blank" className="mt-1 inline-block text-xs font-semibold text-verde hover:underline">Abrir o atestado</a>}
               </span>
               <DecidirAjuste id={a.id} />
             </div>

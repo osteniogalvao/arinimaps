@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Clock, Download } from "lucide-react";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirEquipe } from "@/lib/setores-servidor";
-import { diaSP, horaSP, JORNADA_PADRAO, minutosEmHoras, montarEspelho, type Jornada, type Marcacao } from "@/lib/ponto";
+import { diaSP, diasAbonados, horaSP, JORNADA_PADRAO, minutosEmHoras, montarEspelho, type Jornada, type Marcacao } from "@/lib/ponto";
 import { CabecalhoPagina, Etiqueta, Vazio } from "@/components/ui/Pagina";
 import { Secao } from "@/components/admin/Painel";
 import { aba, LISTA, LISTA_VAZIA, TABELA, TABELA_CAIXA, TBODY, TD, TH, THEAD, TR } from "@/components/admin/estilos";
@@ -12,7 +12,7 @@ import DefinirPin from "@/components/ponto/DefinirPin";
 import { ator } from "@/lib/authz";
 import { podeOperarTerminal } from "@/lib/ponto-terminal";
 
-const AJUSTE_LABEL: Record<string, string> = { incluir: "Incluir marcação", desconsiderar: "Desconsiderar marcação", abono: "Abonar o dia" };
+const AJUSTE_LABEL: Record<string, string> = { incluir: "Incluir marcação", desconsiderar: "Desconsiderar marcação", abono: "Abonar o dia", atestado: "Atestado médico" };
 
 /**
  * Ponto eletrônico do colaborador (Central de CRMs, etapa 3): bater o ponto,
@@ -49,7 +49,7 @@ export default async function Ponto({ searchParams }: PageProps<"/admin/ponto">)
   }
   const aprovados = (ajustes ?? []).filter((a) => a.status === "aprovado");
   const desc = new Set(aprovados.filter((a) => a.tipo === "desconsiderar").map((a) => String(a.marcacao_id)));
-  const abonos = new Set(aprovados.filter((a) => a.tipo === "abono").map((a) => String(a.data)));
+  const abonos = diasAbonados(aprovados);
   const lista = (marcacoes ?? []) as Marcacao[];
   const dias = montarEspelho(mes, lista, (jornada as Jornada | null) ?? JORNADA_PADRAO, desc, abonos);
   const hoje = diaSP(new Date());
@@ -120,7 +120,7 @@ export default async function Ponto({ searchParams }: PageProps<"/admin/ponto">)
             {(ajustes ?? []).map((a) => (
               <div key={a.id} className="px-5 py-3 text-sm">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-texto">{AJUSTE_LABEL[a.tipo]} · {new Date(`${a.data}T12:00:00`).toLocaleDateString("pt-BR")}</span>
+                  <span className="text-texto">{AJUSTE_LABEL[a.tipo]} · {new Date(`${a.data}T12:00:00`).toLocaleDateString("pt-BR")}{a.data_fim && a.data_fim !== a.data ? ` a ${new Date(`${a.data_fim}T12:00:00`).toLocaleDateString("pt-BR")}` : ""}</span>
                   <Etiqueta tom={a.status === "aprovado" ? "verde" : a.status === "reprovado" ? "critico" : "ouro"}>{a.status}</Etiqueta>
                 </div>
                 <p className="mt-0.5 text-xs text-texto-2">{a.motivo}{a.resposta ? ` · Resposta: ${a.resposta}` : ""}</p>
