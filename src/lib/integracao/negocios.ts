@@ -16,6 +16,8 @@ import { logAudit } from "@/lib/audit";
  * (sem migration): origem = "arini_negocios", origem_codigo = código no CRM de
  * lá e origem_fotos = endereços das fotos já copiadas. Ele entra para análise
  * da Matriz como cadastro da Central, igual a um imóvel lançado pela equipe.
+ * Depois de aprovado, nada de lá muda o anúncio sozinho (Stenio, 02/12/2026):
+ * dados viram proposta de alteração e status/fotos viram tarefa de Operações.
  */
 export const ORIGEM_NEGOCIOS = "arini_negocios";
 
@@ -183,7 +185,7 @@ async function trocarFotos(propertyId: string, fotos: string[], orcamento: { res
   return salvas;
 }
 
-export type ResultadoRecebimento = { codigo: string; acao: "criado" | "atualizado" | "sem_mudanca" | "ignorado" | "erro"; codigo_brasil?: string; status?: string; detalhe?: string };
+export type ResultadoRecebimento = { codigo: string; acao: "criado" | "atualizado" | "para_aprovar" | "sem_mudanca" | "ignorado" | "erro"; codigo_brasil?: string; status?: string; detalhe?: string };
 
 /** Cria ou atualiza aqui o imóvel lançado no CRM da Arini Negócios. */
 export async function receberImovel(i: ImovelNegocios, orcamento: { restante: number }): Promise<ResultadoRecebimento> {
@@ -233,39 +235,87 @@ export async function receberImovel(i: ImovelNegocios, orcamento: { restante: nu
     return { codigo: i.codigo, acao: "criado", codigo_brasil: novo.codigo, status: "pendente" };
   }
 
-  // já existe: aplica o que mudou no Negócios (lá é o dono destes dados)
+  // já existe. Stenio (02/12/2026): nada vindo de um sistema aparece no outro sem
+  // aprovação. Enquanto o anúncio está na análise da Matriz (ainda fora do ar),
+  // a cópia acompanha o Negócios; depois de aprovado, dados viram uma proposta
+  // de alteração (property_revisions, a Matriz decide na ficha) e status/fotos
+  // viram tarefa de Operações. Nada muda sozinho no anúncio.
   const carac = (atual.caracteristicas ?? {}) as Record<string, unknown>;
-  const novaCarac = caracteristicasDe(i, atual.tipo === "rural", carac);
   const mudou: Record<string, unknown> = {};
   if (i.titulo && i.titulo !== atual.titulo) mudou.titulo = i.titulo;
   if ((i.descricao ?? "") !== (atual.descricao ?? "")) mudou.descricao = i.descricao ?? "";
   if (i.valor !== (atual.valor == null ? null : Number(atual.valor))) mudou.valor = i.valor;
   if (i.area_total !== (atual.area_declarada == null ? null : Number(atual.area_declarada))) mudou.area_declarada = i.area_total;
-
   const fotosAntes = Array.isArray(carac.origem_fotos) ? (carac.origem_fotos as string[]) : [];
-  if (i.fotos.join("|") !== fotosAntes.join("|")) {
-    const salvas = await trocarFotos(atual.id, i.fotos, orcamento);
-    if (salvas) novaCarac.origem_fotos = salvas;
-  } else {
-    novaCarac.origem_fotos = fotosAntes;
-  }
-  if (JSON.stringify(novaCarac) !== JSON.stringify(carac)) mudou.caracteristicas = novaCarac;
-
+  const fotosMudaram = i.fotos.join("|") !== fotosAntes.join("|");
   const status = proximoStatus(String(atual.status), i.status);
-  if (Object.keys(mudou).length) {
-    const { error } = await admin.from("properties").update(mudou).eq("id", atual.id);
-    if (error) return { codigo: i.codigo, acao: "erro", codigo_brasil: atual.codigo, detalhe: error.message.slice(0, 200) };
+
+  if (EM_ANALISE.has(String(atual.status))) {
+    const novaCarac = caracteristicasDe(i, atual.tipo === "rural", carac);
+    if (fotosMudaram) {
+      const salvas = await trocarFotos(atual.id, i.fotos, orcamento);
+      novaCarac.origem_fotos = salvas ?? fotosAntes;
+    } else {
+      novaCarac.origem_fotos = fotosAntes;
+    }
+    if (JSON.stringify(novaCarac) !== JSON.stringify(carac)) mudou.caracteristicas = novaCarac;
+    if (Object.keys(mudou).length) {
+      const { error } = await admin.from("properties").update(mudou).eq("id", atual.id);
+      if (error) return { codigo: i.codigo, acao: "erro", codigo_brasil: atual.codigo, detalhe: error.message.slice(0, 200) };
+    }
+    // retirado lá antes da análise terminar: sai da fila aqui também
+    if (status === "inativo") await admin.from("properties").update({ status }).eq("id", atual.id);
+    const algo = Object.keys(mudou).length > 0 || status === "inativo";
+    return { codigo: i.codigo, acao: algo ? "atualizado" : "sem_mudanca", codigo_brasil: atual.codigo, status: status === "inativo" ? status : String(atual.status) };
   }
-  if (status) {
-    const { error } = await admin.from("properties").update({ status }).eq("id", atual.id);
-    if (error) return { codigo: i.codigo, acao: "erro", codigo_brasil: atual.codigo, detalhe: error.message.slice(0, 200) };
-  }
-  const algo = Object.keys(mudou).length > 0 || !!status;
-  if (algo) {
-    await logAudit({ acao: "integracao_negocios_atualizou", entidade: "properties", entidade_id: atual.id, property_id: atual.id,
-      dados_depois: { origem_codigo: i.codigo, campos: Object.keys(mudou), status } });
-  }
-  return { codigo: i.codigo, acao: algo ? "atualizado" : "sem_mudanca", codigo_brasil: atual.codigo, status: status ?? String(atual.status) };
+
+  let pedidos = 0;
+  if (Object.keys(mudou).length && await proporAlteracao(atual.id, atual.codigo, mudou)) pedidos++;
+  if ((status || fotosMudaram) && await abrirTarefa(atual.id, atual.codigo, i.codigo, status, fotosMudaram ? i.fotos.length : null)) pedidos++;
+  return { codigo: i.codigo, acao: pedidos ? "para_aprovar" : "sem_mudanca", codigo_brasil: atual.codigo, status: String(atual.status) };
+}
+
+/** Status em que o anúncio ainda não foi ao ar: a cópia pode acompanhar o Negócios. */
+const EM_ANALISE = new Set(["rascunho", "pendente", "em_analise", "correcao"]);
+
+/** Proposta de alteração para a Matriz decidir (mesmo fluxo do anunciante). */
+async function proporAlteracao(propertyId: string, codigo: string, dados: Record<string, unknown>) {
+  const admin = supabaseAdmin();
+  const { data: revs } = await admin.from("property_revisions").select("versao, status, dados")
+    .eq("property_id", propertyId).order("versao", { ascending: false }).limit(20);
+  const igual = (d: unknown) => JSON.stringify(d) === JSON.stringify(dados);
+  if ((revs ?? []).some((r) => r.status === "pendente")) return false; // uma de cada vez
+  if ((revs ?? []).some((r) => (r.status === "rejeitada" || r.status === "aprovada") && igual(r.dados))) return false;
+  const { data: atual } = await admin.from("properties").select("titulo, descricao, valor, area_declarada").eq("id", propertyId).single();
+  const autor = await autorDaIntegracao();
+  const versao = ((revs ?? [])[0]?.versao ?? 0) + 1;
+  const { data: rev, error } = await admin.from("property_revisions").insert({
+    property_id: propertyId, versao, dados, dados_anteriores: atual ?? {}, created_by: autor,
+  }).select("id").single();
+  if (error || !rev) return false;
+  await admin.from("tasks").insert({
+    origem: "automatica", regra: "revisao_imovel", chave_evento: `revisao_imovel:${rev.id}`,
+    titulo: `Alteração vinda do CRM da Arini Negócios — ${codigo}`.slice(0, 200),
+    descricao: `A Arini Negócios alterou ${Object.keys(dados).join(", ")} deste imóvel. Aprove ou rejeite na ficha do imóvel.`,
+    setor: "operacoes", criado_por: autor, prioridade: "normal", property_id: propertyId,
+  });
+  return true;
+}
+
+/** Status e fotos não mudam sozinhos: vira tarefa para Operações conferir e fazer. */
+async function abrirTarefa(propertyId: string, codigo: string, origem: string, status: string | null, fotos: number | null) {
+  const admin = supabaseAdmin();
+  const partes = [
+    status ? `marcar como "${status}"` : null,
+    fotos !== null ? `trocar as fotos (${fotos} no CRM de lá)` : null,
+  ].filter(Boolean);
+  const { error } = await admin.from("tasks").insert({
+    origem: "automatica", regra: "integracao_negocios", chave_evento: `integracao_negocios:${propertyId}:${status ?? "-"}:${fotos ?? "-"}`,
+    titulo: `Arini Negócios pede: ${partes.join(" e ")} — ${codigo}`.slice(0, 200),
+    descricao: `No CRM da Arini Negócios (código ${origem}) o imóvel mudou. Confira e, se estiver certo, ${partes.join(" e ")} aqui.`,
+    setor: "operacoes", criado_por: await autorDaIntegracao(), prioridade: "normal", property_id: propertyId,
+  });
+  return !error; // chave repetida = tarefa já aberta antes
 }
 
 // ---------------------------------------------------------------- envio
