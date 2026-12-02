@@ -64,7 +64,7 @@ export const PAGINAS_SISTEMA: PaginaSistema[] = [
 ];
 
 /** Prefixos que nunca recebem código de terceiros (dados da equipe e APIs). */
-export const CAMINHOS_PROIBIDOS = ["/admin", "/api"];
+export const CAMINHOS_PROIBIDOS = ["/admin", "/crm2", "/api"];
 
 export const LIMITE_CODIGO = 20_000;
 export const LIMITE_CAMINHOS = 60;

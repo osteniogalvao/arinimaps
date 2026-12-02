@@ -753,3 +753,78 @@ button:disabled,
   box-shadow: none !important;
   cursor: not-allowed;
 }
+
+/* =====================================================================
+   CRM VERSÃO 2 (pedido do Stenio, 02/12/2026): o CRM da Arini Negócios
+   duplicado dentro do Arini Brasil, em /crm2, para o Carlos comparar com a
+   versão 1 (/admin). As cores e classes abaixo são as do CRM antigo
+   (shadcn: card, muted, arini, gold…) e só valem dentro de `.crm2`: o resto
+   do sistema não usa nenhum destes nomes.
+   ===================================================================== */
+@theme inline {
+  --color-card: var(--n-card);
+  --color-card-foreground: var(--n-foreground);
+  --color-popover: var(--n-card);
+  --color-popover-foreground: var(--n-foreground);
+  --color-muted: var(--n-muted);
+  --color-muted-foreground: var(--n-muted-foreground);
+  --color-primary: var(--n-primary);
+  --color-primary-foreground: var(--n-primary-foreground);
+  --color-secondary: var(--n-secondary);
+  --color-secondary-foreground: var(--n-primary);
+  --color-accent: var(--n-secondary);
+  --color-accent-foreground: var(--n-primary);
+  --color-destructive: var(--n-destructive);
+  --color-destructive-foreground: #fff;
+  --color-border: var(--n-border);
+  --color-input: var(--n-border);
+  --color-ring: var(--n-ring);
+  --color-arini: var(--n-arini);
+  --color-arini-dark: var(--n-arini-dark);
+  --color-arini-light: var(--n-arini-light);
+  --color-arini-50: var(--n-arini-50);
+  --color-gold: var(--n-gold);
+  --color-gold-dark: var(--n-gold-dark);
+  --color-acao: var(--n-arini);
+  --color-acao-foreground: #fff;
+}
+
+.crm2 {
+  --n-card: #ffffff;
+  --n-foreground: hsl(153 60% 8%);
+  --n-muted: hsl(150 10% 95%);
+  --n-muted-foreground: hsl(153 15% 35%);
+  --n-primary: hsl(153 60% 8%);
+  --n-primary-foreground: hsl(40 90% 95%);
+  --n-secondary: hsl(40 92% 58%);
+  --n-destructive: hsl(0 84% 60%);
+  --n-border: hsl(150 10% 88%);
+  --n-ring: hsl(40 92% 58%);
+  --n-arini: hsl(150 59% 9%);
+  --n-arini-dark: hsl(150 63% 6%);
+  --n-arini-light: hsl(150 59% 13%);
+  --n-arini-50: hsl(147 24% 93%);
+  --n-gold: hsl(43 93% 58%);
+  --n-gold-dark: hsl(39 85% 46%);
+  /* componentes do Arini Brasil usados dentro do CRM 2 ficam no tema claro */
+  --fundo: #F2F2EC; --superficie: #FFFFFF; --superficie-2: #E9EAE1; --linha: #DADCD0; --linha-forte: #C2C7B6;
+  --texto: #0E2A20; --texto-2: #55655A; --texto-3: #2C4237; --verde: #124431; --verde-2: #0A2219; --ouro: #63633B;
+  color-scheme: light;
+  background: #fff;
+  color: var(--n-foreground);
+}
+.crm2 *, .crm2 ::before, .crm2 ::after { border-color: var(--n-border); }
+.crm2 h1, .crm2 h2, .crm2 h3 { font-family: var(--font-quicksand), system-ui, sans-serif; text-transform: none; letter-spacing: -0.01em; line-height: 1.2; }
+.crm2 h1 { font-weight: 700; }
+.crm2 .text-gold-gradient {
+  background: linear-gradient(135deg, var(--n-gold) 0%, var(--n-gold-dark) 100%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent;
+}
+.crm2 .bg-gold-gradient { background-image: linear-gradient(135deg, var(--n-gold) 0%, var(--n-gold-dark) 100%); }
+.crm2 .btn-gold {
+  background: linear-gradient(135deg, var(--n-gold) 0%, var(--n-gold-dark) 100%);
+  color: var(--n-arini); font-weight: 600; box-shadow: 0 4px 14px rgb(217 146 18 / 0.25); transition: all 0.2s;
+}
+.crm2 .btn-gold:hover { filter: brightness(1.06); }
+.crm2 :where(input, select, textarea) { color: var(--n-foreground); background-color: #fff; }
+.crm2 :where(button, a, input, select, textarea, [role="button"]):focus-visible { outline-color: var(--n-gold-dark); }
