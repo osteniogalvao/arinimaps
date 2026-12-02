@@ -1,17 +1,17 @@
 import { exigirEquipe } from "@/lib/setores-servidor";
-import { Handshake, LayoutGrid, ArrowRight } from "lucide-react";
+import { Handshake, Inbox, LayoutGrid, ArrowRight } from "lucide-react";
 import { escolherPainel } from "./acoes";
 
 /**
  * Escolha do painel logo depois de entrar (pedido do Stenio, 27/11/2026):
- * dois botões, um para o CRM da Arini Brasil e outro para o sistema completo
- * sem o CRM. Dá para trocar depois pelo botão "Trocar painel" do menu.
+ * o CRM da Arini Brasil (fluxo por setores), o Atendimento (área só de
+ * atendimento, como na Arini Negócios, 01/12/2026) e o sistema completo. Dá para trocar depois pelo botão "Trocar painel" do menu.
  */
 export default async function EscolherPainel() {
   const user = await exigirEquipe();
   const primeiro = (user.nome ?? "").split(" ")[0];
 
-  const cartao = (painel: "crm" | "sistema", Icone: typeof Handshake, titulo: string, texto: string, itens: string) => (
+  const cartao = (painel: "crm" | "atendimento" | "sistema", Icone: typeof Handshake, titulo: string, texto: string, itens: string) => (
     <form action={escolherPainel}>
       <input type="hidden" name="painel" value={painel} />
       <button type="submit"
@@ -30,14 +30,17 @@ export default async function EscolherPainel() {
   );
 
   return (
-    <div className="mx-auto max-w-4xl py-6">
+    <div className="mx-auto max-w-6xl py-6">
       <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-texto-2">Central Arini</p>
       <h1 className="lp-display mt-2 text-4xl text-texto">{primeiro ? `Olá, ${primeiro}.` : "Olá."} Onde você vai trabalhar?</h1>
       <p className="mt-2 text-texto-2">Você pode trocar a qualquer momento pelo botão “Trocar painel”, no alto do menu.</p>
-      <div className="mt-8 grid gap-5 md:grid-cols-2">
+      <div className="mt-8 grid gap-5 md:grid-cols-3">
         {cartao("crm", Handshake, "CRM Arini Brasil",
-          "Atendimento do WhatsApp, captação, imóveis, proprietários, leads, aprovações e financeiro do dia a dia.",
-          "Menu no mesmo jeito do CRM da Arini Negócios, só com as telas do seu setor.")}
+          "O fluxo por setores: leads, funil, tarefas, captação, imóveis, jurídico, financeiro e aprovações.",
+          "Só com as telas do seu setor.")}
+        {cartao("atendimento", Inbox, "Atendimento",
+          "Caixa central, minhas conversas, chat da equipe, contatos, campanhas, macros e agentes IA.",
+          "A área só de atendimento, como na Arini Negócios.")}
         {cartao("sistema", LayoutGrid, "Sistema completo",
           "Matriz, tarefas, cartografia, planos, marketing, suporte, segurança e configurações.",
           "Tudo o que não é CRM, organizado por setor.")}

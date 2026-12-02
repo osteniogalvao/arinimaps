@@ -5,6 +5,7 @@ import { logAudit } from "@/lib/audit";
 import { falta0156, SETORES_ATENDIMENTO } from "@/lib/atendimento";
 import type { SetorId } from "@/lib/setores";
 import { validarHorario, type HorarioSetor } from "@/lib/atendimento-horario";
+import { evolutionAjustes, evolutionConfigurada, EvolutionErro, evolutionSalvarAjustes } from "@/lib/whatsapp/evolution";
 
 /**
  * Configuração do Atendimento (Diretoria):
@@ -17,6 +18,9 @@ import { validarHorario, type HorarioSetor } from "@/lib/atendimento-horario";
  *   { acao: "horario", setor, dias, inicio, fim, prazo_minutos, mensagem_fora }   (0171)
  *   { acao: "remover_horario", setor } · { acao: "chat_site", ativo }             (0171)
  *   { acao: "crm_automatico", ativo }                                              (0183)
+ *   0185: { acao: "auto_resolver", dias (0 = desligado) }
+ *         { acao: "etiqueta", nome, cor, descricao? } · { acao: "remover_etiqueta", nome }
+ *         { acao: "ligacoes", rejectCall, msgCall, groupsIgnore, alwaysOnline, readMessages }   (Evolution)
  */
 class Erro extends Error { constructor(public msg: string, public status = 400) { super(msg); } }
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -43,6 +47,7 @@ export async function POST(request: Request) {
     const conferir = (r: { error: { code?: string; message: string } | null }) => {
       if (r.error?.code === "23505") throw new Erro("Já existe um registro com essa chave/atalho.", 409);
       if (r.error?.code === "23514") throw new Erro("Valor fora do permitido.");
+      if (r.error && /auto_resolver_dias|atendimento_etiquetas/.test(r.error.message)) throw new Erro("Falta rodar a migration 0185 no Supabase.", 503);
       if (r.error) throw new Erro(falta0156(r.error.message) ? "Falta rodar a migration 0156 (Atendimento)." : "Falha ao gravar.", 503);
     };
     switch (String(b.acao ?? "")) {
@@ -146,6 +151,34 @@ export async function POST(request: Request) {
       case "chat_site":
         conferir(await admin.from("settings").upsert({ chave: "atendimento_chat_site", valor: b.ativo === true, updated_at: new Date().toISOString() }));
         break;
+      case "auto_resolver": {
+        const dias = int(b.dias, 0, 90, 0);
+        conferir(await admin.from("atendimento_menu").update({ auto_resolver_dias: dias || null, updated_at: new Date().toISOString() }).eq("id", 1));
+        break;
+      }
+      case "etiqueta": {
+        const nome = txt(b.nome, 30).toLowerCase().replace(/\s+/g, "-");
+        if (!/^[a-z0-9à-ú_-]{1,30}$/.test(nome)) throw new Erro("Nome da etiqueta: letras, números, - ou _ (até 30).");
+        const cor = /^#[0-9a-fA-F]{6}$/.test(String(b.cor ?? "")) ? String(b.cor) : "#2f7d5b";
+        conferir(await admin.from("atendimento_etiquetas").upsert({ nome, cor, descricao: txt(b.descricao, 200) || null }));
+        break;
+      }
+      case "remover_etiqueta":
+        conferir(await admin.from("atendimento_etiquetas").delete().eq("nome", txt(b.nome, 30)));
+        break;
+      case "ligacoes": {
+        if (!evolutionConfigurada()) throw new Erro("O WhatsApp não está na Evolution; esses ajustes só existem lá.", 409);
+        try {
+          await evolutionSalvarAjustes({
+            ...(await evolutionAjustes()),
+            rejectCall: b.rejectCall === true, msgCall: txt(b.msgCall, 300), groupsIgnore: b.groupsIgnore === true,
+            alwaysOnline: b.alwaysOnline === true, readMessages: b.readMessages === true,
+          });
+        } catch (e) {
+          throw new Erro(e instanceof EvolutionErro ? e.mensagem : "A Evolution não respondeu.", 502);
+        }
+        break;
+      }
       default:
         throw new Erro("Ação desconhecida.");
     }

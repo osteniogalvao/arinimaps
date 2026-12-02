@@ -2,15 +2,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CheckCircle2, Clock, Inbox, MessageCircleWarning, Timer } from "lucide-react";
 import { ator, temSetor } from "@/lib/authz";
-import NavAtendimento from "@/components/atendimento/NavAtendimento";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina, Estatistica, Secao } from "@/components/ui/Pagina";
 import { canalDoContatoRotulo, falta0156, naAutomatica, nomeSetor, papelAtendimento } from "@/lib/atendimento";
 import { prazoNoHorario, type HorarioSetor } from "@/lib/atendimento-horario";
+import { PERIODOS_RELATORIO, periodoRelatorio } from "@/lib/atendimento-periodo";
+import { CAMPO_COMPACTO } from "@/components/admin/estilos";
 
 export const metadata = { title: "Relatórios do atendimento" };
 
-const PERIODOS = [7, 30, 90] as const;
 const FUSO = "America/Sao_Paulo";
 
 type Conv = {
@@ -33,7 +33,6 @@ const duracao = (min: number | null) => {
   if (min < 60 * 24) return `${(min / 60).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`;
   return `${(min / 1440).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} d`;
 };
-const inicioDoPeriodo = (dias: number) => new Date(Date.now() - dias * 86400000).toISOString();
 const horaLocal = (iso: string) => Number(new Date(iso).toLocaleString("pt-BR", { timeZone: FUSO, hour: "2-digit", hour12: false }).slice(0, 2)) % 24;
 
 /**
@@ -47,15 +46,16 @@ export default async function RelatoriosAtendimento({ searchParams }: PageProps<
   if (!a.ehArini) redirect("/");
   if ((await papelAtendimento(a)) === "atendente") redirect("/admin/atendimento");
   const q = await searchParams;
-  const dias = PERIODOS.find((p) => String(p) === q.dias) ?? 30;
-  const desde = inicioDoPeriodo(dias);
+  const periodo = periodoRelatorio(q);
+  const desde = periodo.desde;
+  const ate = periodo.ate ?? new Date(Date.now() + 60_000).toISOString();
   const admin = supabaseAdmin();
 
   const campos = "id, setor, responsavel, status, telefone, etiquetas, created_at, resolvida_em, ultima_entrada_em, ultima_saida_em, menu_enviado_em, menu_respondido_em, ari_ativa_em";
   const [novasR, abertasR, resolvidasR] = await Promise.all([
-    admin.from("atendimento_conversas").select(campos).gte("created_at", desde).limit(10000),
+    admin.from("atendimento_conversas").select(campos).gte("created_at", desde).lt("created_at", ate).limit(10000),
     admin.from("atendimento_conversas").select(campos).neq("status", "resolvida").limit(10000),
-    admin.from("atendimento_conversas").select(campos).gte("resolvida_em", desde).limit(10000),
+    admin.from("atendimento_conversas").select(campos).gte("resolvida_em", desde).lt("resolvida_em", ate).limit(10000),
   ]);
   const erro = novasR.error ?? abertasR.error ?? resolvidasR.error;
   if (erro) {
@@ -76,7 +76,7 @@ export default async function RelatoriosAtendimento({ searchParams }: PageProps<
   const ids = novas.map((c) => c.id);
   for (let i = 0; i < ids.length; i += 200) {
     const { data } = await admin.from("whatsapp_mensagens").select("conversa_id, direcao, enviado_por, created_at")
-      .in("conversa_id", ids.slice(i, i + 200)).gte("created_at", desde).order("created_at").limit(20000);
+      .in("conversa_id", ids.slice(i, i + 200)).gte("created_at", desde).lt("created_at", ate).order("created_at").limit(20000);
     msgs.push(...((data ?? []) as Msg[]));
   }
   const primeira = new Map<string, { entrada?: string; resposta?: string; quem?: string }>();
@@ -164,16 +164,24 @@ export default async function RelatoriosAtendimento({ searchParams }: PageProps<
         subtitulo="Volume, fila e tempo de resposta por setor e por pessoa. A primeira resposta conta a partir da primeira mensagem do cliente até a primeira resposta de alguém da equipe (o menu automático não conta)."
         acoes={<Link href="/admin/atendimento" className="btn-contorno px-4 py-2 text-sm">Voltar ao atendimento</Link>}
       />
-      <NavAtendimento atual="relatorios" triagem diretoria={temSetor(a, "diretoria")} />
 
-      <nav aria-label="Período" className="flex flex-wrap gap-2">
-        {PERIODOS.map((p) => (
-          <Link key={p} href={`?dias=${p}`} aria-current={p === dias ? "page" : undefined}
-            className={"rounded-full border px-4 py-1.5 text-sm " + (p === dias ? "border-verde bg-verde/12 font-semibold text-texto" : "border-linha text-texto-2 hover:bg-superficie-2")}>
-            Últimos {p} dias
-          </Link>
-        ))}
-      </nav>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <nav aria-label="Período" className="flex flex-wrap gap-2">
+          {PERIODOS_RELATORIO.map((p) => (
+            <Link key={p.id} href={`?dias=${p.id}`} aria-current={p.id === periodo.id ? "page" : undefined}
+              className={"rounded-full border px-4 py-1.5 text-sm " + (p.id === periodo.id ? "border-verde bg-verde/12 font-semibold text-texto" : "border-linha text-texto-2 hover:bg-superficie-2")}>
+              {p.rotulo}
+            </Link>
+          ))}
+        </nav>
+        <form className="flex flex-wrap items-end gap-2 text-xs text-texto-2">
+          <label>De<input type="date" name="de" required defaultValue={periodo.de} className={CAMPO_COMPACTO + " mt-1 block"} /></label>
+          <label>Até<input type="date" name="ate" defaultValue={periodo.fim} className={CAMPO_COMPACTO + " mt-1 block"} /></label>
+          <button className={"rounded-full border px-4 py-1.5 text-sm " + (periodo.id === "personalizado" ? "border-verde bg-verde/12 font-semibold text-texto" : "border-linha")}>Personalizado</button>
+          <a href={"/admin/atendimento/relatorios/exportar?" + new URLSearchParams(periodo.busca).toString()} className="btn-contorno px-4 py-1.5 text-sm">Exportar CSV</a>
+        </form>
+      </div>
+      <p className="-mt-6 text-sm text-texto-2">Período: <strong className="text-texto">{periodo.rotulo}</strong></p>
 
       <div className="grid grid-cols-2 gap-5 lg:grid-cols-5">
         <Estatistica icone={Inbox} valor={novas.length} rotulo="Conversas novas" />

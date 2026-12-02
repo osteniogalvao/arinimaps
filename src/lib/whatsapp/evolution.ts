@@ -132,6 +132,25 @@ export async function evolutionConectar(canal?: string) {
   return { qr: typeof j.base64 === "string" ? j.base64 : null, pareamento: j.pairingCode ?? null, estado: j.instance?.state ?? null };
 }
 
+/**
+ * Comportamento do número (as "Ligações recebidas" do atendimento antigo):
+ * recusar chamadas com uma mensagem, ignorar grupos, aparecer sempre online e
+ * marcar como lida. É a tela /settings da Evolution v2.
+ */
+export type AjustesNumero = {
+  rejectCall: boolean; msgCall: string; groupsIgnore: boolean; alwaysOnline: boolean; readMessages: boolean; readStatus: boolean; syncFullHistory: boolean;
+};
+export async function evolutionAjustes(canal?: string): Promise<AjustesNumero> {
+  const j = await chamar<Partial<AjustesNumero>>("GET", `/settings/find/${encodeURIComponent(instancia(canal))}`, undefined, 8_000);
+  return {
+    rejectCall: !!j?.rejectCall, msgCall: String(j?.msgCall ?? ""), groupsIgnore: !!j?.groupsIgnore, alwaysOnline: !!j?.alwaysOnline,
+    readMessages: !!j?.readMessages, readStatus: !!j?.readStatus, syncFullHistory: !!j?.syncFullHistory,
+  };
+}
+export async function evolutionSalvarAjustes(a: AjustesNumero, canal?: string) {
+  await chamar("POST", `/settings/set/${encodeURIComponent(instancia(canal))}`, a, 15_000);
+}
+
 export const EVENTOS_WEBHOOK = ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE"];
 
 export function urlWebhookEvolution(site: string) {

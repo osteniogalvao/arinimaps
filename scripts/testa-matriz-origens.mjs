@@ -17,7 +17,9 @@ const url=process.env.ARINI_TESTE_CARTEIRA_DB;
 test("SQL origem: concorrência, pendência publicada/LGPD/autorização, resolução com auditoria e recorrência",{skip:!url},async()=>{
   assert.ok(["127.0.0.1","localhost"].includes(new URL(url).hostname));
   const raiz=new pg.Client({connectionString:url});await raiz.connect();const nome="arini_test_"+randomUUID().replaceAll("-","");await raiz.query("create database "+nome);
-  const dst=new URL(url);dst.pathname="/"+nome;const db=new pg.Pool({connectionString:dst.href});const q=(s,a)=>db.query(s,a);
+  const dst=new URL(url);dst.pathname="/"+nome;const db=new pg.Pool({connectionString:dst.href});
+  // o "drop database ... with(force)" do fim encerra conexões que o pool ainda esteja fechando; sem ouvinte isso vira exceção solta
+  db.on("error",()=>{});const q=(s,a)=>db.query(s,a);
   try{
     for(const role of ["anon","authenticated","service_role"])if(!(await q("select from pg_roles where rolname=$1",[role])).rowCount)await q("create role "+role);
     await q(`create table properties(id uuid primary key default gen_random_uuid(),codigo text,status text,descricao text);

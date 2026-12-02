@@ -1,6 +1,5 @@
 import { acessoAtendimento } from "@/lib/atendimento-acesso";
 import { SETORES_ATENDIMENTO, nomeSetor } from "@/lib/atendimento-rotulos";
-import NavAtendimento from "@/components/atendimento/NavAtendimento";
 import MacrosAtendimento from "@/components/atendimento/MacrosAtendimento";
 
 export const metadata = { title: "Macros do atendimento" };
@@ -17,7 +16,6 @@ export default async function Macros() {
           Use no botão <strong className="text-texto">Macros</strong> da conversa. Pública: a equipe toda usa; pessoal: só você.
         </p>
       </div>
-      <NavAtendimento atual="macros" triagem={triagem} diretoria={diretoria} />
       <MacrosAtendimento setores={SETORES_ATENDIMENTO.map((s) => ({ id: s, nome: nomeSetor(s) }))} />
     </div>
   );

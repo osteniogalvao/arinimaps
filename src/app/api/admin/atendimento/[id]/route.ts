@@ -8,9 +8,11 @@ import { canalDoContato, contatoSocial, enviarPeloCanal, mensagensSociaisConfigu
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { setoresDe, type SetorId } from "@/lib/setores";
 import {
-  canalDoContatoRotulo, contatoRotulo, crmAutomatico, eventoAtendimento, falta0156, nomeSetor, papelAtendimento, podeTriar, podeVer, SETORES_ATENDIMENTO,
+  canalDoContatoRotulo, contatoRotulo, crmAutomatico, eventoAtendimento, falta0156, nomeSetor, papelAtendimento, podeTriar, podeVer, PRIORIDADES, SETORES_ATENDIMENTO,
   type Conversa,
 } from "@/lib/atendimento";
+import { iaConfigurada } from "@/lib/ia/config";
+import { copiloto, type LinhaConversa } from "@/lib/ia/copiloto";
 
 /**
  * Uma conversa do Atendimento (migration 0156).
@@ -23,6 +25,11 @@ import {
  *        { acao: "abrir_crm", pipeline_id, titulo? }                     (funil do setor)
  *        { acao: "apagar", mensagem_id }        (apaga para todos uma mensagem nossa, até 48 h)
  *        { acao: "adiar", ate: ISO | "" }        (some das filas até a data ou até o cliente escrever; "" tira)
+ *   0185 (o que o atendimento da Arini Negócios tinha):
+ *        { acao: "prioridade", valor } · { acao: "participantes", ids: uuid[] } · { acao: "silenciar", sim }
+ *        { acao: "nao_lida" } · { acao: "nota_contato", texto } · { acao: "remover_nota_contato", nota_id }
+ *        { acao: "bloquear", motivo? } · { acao: "desbloquear" } · { acao: "copiloto", modo: "sugerir" | "resumir" } → { texto }
+ *   Nota interna com @Nome avisa a pessoa citada; resposta leva a assinatura do atendente quando ele ligou.
  */
 class Erro extends Error { constructor(public msg: string, public status = 400) { super(msg); } }
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -63,6 +70,13 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/admin/atend
       c.crm_item_id ? admin.from("crm_itens").select("id, codigo, titulo, status").eq("id", c.crm_item_id).maybeSingle() : Promise.resolve({ data: null }),
       c.perfil_user_id ? admin.from("profiles").select("user_id, nome, role").eq("user_id", c.perfil_user_id).maybeSingle() : Promise.resolve({ data: null }),
     ]);
+    // 0185: notas do contato, bloqueio e assinatura de quem está atendendo (antes da migration voltam vazios)
+    const [notasContato, bloqueio, meuAtendente, catalogo] = await Promise.all([
+      admin.from("atendimento_contato_notas").select("id, texto, autor, created_at").eq("telefone", c.telefone).order("created_at", { ascending: false }).limit(30),
+      admin.from("atendimento_bloqueados").select("motivo, created_at").eq("telefone", c.telefone).maybeSingle(),
+      admin.from("atendimento_atendentes").select("disponibilidade, assinatura, assinar").eq("user_id", a!.userId).maybeSingle(),
+      admin.from("atendimento_etiquetas").select("nome, cor").order("nome"),
+    ]);
     const pipelines = c.setor
       ? (await admin.from("crm_pipelines").select("id, nome").eq("setor", c.setor).order("nome")).data ?? []
       : [];
@@ -79,6 +93,8 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/admin/atend
       oportunidade: opp.data, crm_item: item.data, perfil: contato, pipelines,
       setores: SETORES_ATENDIMENTO.map((s) => ({ id: s, nome: nomeSetor(s) })),
       pode: { triar: podeTriar(papel), lead: temSetor(a, "comercial", "diretoria") },
+      contato: { notas: notasContato.data ?? [], bloqueado: bloqueio.data ?? null, recursos0185: !notasContato.error },
+      atendente: meuAtendente.data ?? null, ia: iaConfigurada(), etiquetas_catalogo: catalogo.data ?? [],
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     return resposta(e);
@@ -105,11 +121,19 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         if (!c.setor && !c.responsavel && !podeTriar(papel)) throw new Erro("Conversa ainda na caixa central.", 403);
         const limite = await limitar("atendimento:" + eu, 60, 600);
         if (!limite.permitido) return respostaLimite(limite, "mensagens");
-        const waId = await enviarPeloCanal(c.telefone, texto);
+        // assinatura do atendente (0185), como no atendimento antigo: "*Isadora:* Bom dia…"
+        const { data: at } = await admin.from("atendimento_atendentes").select("assinatura, assinar").eq("user_id", eu).maybeSingle();
+        let assinatura = "";
+        if (at?.assinar) {
+          const { data: eup } = at.assinatura ? { data: null } : await admin.from("profiles").select("nome").eq("user_id", eu).maybeSingle();
+          const nomeAss = String(at.assinatura || (eup?.nome as string | undefined)?.split(" ")[0] || "").trim();
+          if (nomeAss) assinatura = `*${nomeAss}:* `;
+        }
+        const waId = await enviarPeloCanal(c.telefone, assinatura + texto);
         const agora = new Date().toISOString();
         const social = contatoSocial(c.telefone);
         const linha: Record<string, unknown> = {
-          wa_id: waId || null, telefone: c.telefone, direcao: "saida", texto, conversa_id: c.id,
+          wa_id: waId || null, telefone: c.telefone, direcao: "saida", texto: assinatura + texto, conversa_id: c.id,
           opportunity_id: c.opportunity_id, enviado_por: eu, status: "sent",
         };
         const { data: saida, error } = await admin.from("whatsapp_mensagens")
@@ -181,6 +205,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         const texto = String(b.texto ?? "").trim();
         if (!texto || texto.length > 2000) throw new Erro("Escreva a nota (até 2.000 caracteres).");
         await eventoAtendimento({ conversa_id: c.id, acao: "nota", autor: eu, texto });
+        // @Nome na nota avisa a pessoa citada (mencionar colega, como no atendimento antigo)
+        if (texto.includes("@")) {
+          const { data: equipe } = await admin.from("profiles").select("user_id, nome").in("role", ["admin_central", "analista_arini"]).eq("ativo", true);
+          const baixo = texto.toLowerCase();
+          const citados = (equipe ?? []).filter((p) => p.user_id !== eu && p.nome && baixo.includes("@" + String(p.nome).toLowerCase()));
+          await Promise.all(citados.slice(0, 10).map((p) => notificar(p.user_id as string, "atencao", `Você foi citado no atendimento ${c.codigo}`,
+            texto.slice(0, 200), `/admin/atendimento?conversa=${c.id}`)));
+        }
         break;
       }
       case "etiquetas": {
@@ -256,6 +288,83 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         await admin.from("whatsapp_mensagens").update({ status: "apagada", texto: "Mensagem apagada" }).eq("id", m.id);
         await logAudit({ user_id: eu, acao: "atendimento_apagar_mensagem", entidade: "atendimento_conversas", entidade_id: c.id });
         break;
+      }
+      case "prioridade": {
+        const valor = String(b.valor ?? "");
+        if (!(PRIORIDADES as readonly string[]).includes(valor)) throw new Erro("Prioridade inválida.");
+        if (valor === (c.prioridade ?? "normal")) break;
+        await atualizar({ prioridade: valor });
+        await eventoAtendimento({ conversa_id: c.id, acao: "prioridade", autor: eu, texto: `Prioridade: ${valor}.` });
+        break;
+      }
+      case "participantes": {
+        const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String).filter((x) => UUID.test(x)))].slice(0, 15) : [];
+        if (ids.length) {
+          const { data: ok } = await admin.from("profiles").select("user_id").in("user_id", ids).in("role", ["admin_central", "analista_arini"]).eq("ativo", true);
+          if ((ok ?? []).length !== ids.length) throw new Erro("Só gente da equipe pode seguir a conversa.");
+        }
+        await atualizar({ participantes: ids });
+        const novos = ids.filter((x) => !(c.participantes ?? []).includes(x) && x !== eu);
+        await Promise.all(novos.map((u) => notificar(u, "info", `Você passou a seguir o atendimento ${c.codigo}`, c.nome || contatoRotulo(c.telefone), `/admin/atendimento?conversa=${c.id}`)));
+        await eventoAtendimento({ conversa_id: c.id, acao: "participantes", autor: eu, texto: `${ids.length} pessoa(s) seguindo a conversa.` });
+        break;
+      }
+      case "silenciar": {
+        const lista = new Set(c.silenciada_por ?? []);
+        if (b.sim === false) lista.delete(eu); else lista.add(eu);
+        await atualizar({ silenciada_por: [...lista] });
+        break;
+      }
+      case "nao_lida": {
+        await atualizar({ nao_lidas: Math.max(1, c.nao_lidas ?? 0) });
+        break;
+      }
+      case "nota_contato": {
+        const texto = String(b.texto ?? "").trim();
+        if (!texto || texto.length > 2000) throw new Erro("Escreva a nota do contato (até 2.000 caracteres).");
+        const { error } = await admin.from("atendimento_contato_notas").insert({ telefone: c.telefone, texto, autor: eu });
+        if (error) throw new Erro(/atendimento_contato_notas|42P01/.test(error.message) ? "Falta rodar a migration 0185." : "Não foi possível salvar a nota.", 503);
+        break;
+      }
+      case "remover_nota_contato": {
+        const nid = String(b.nota_id ?? "");
+        if (!UUID.test(nid)) throw new Erro("Nota inválida.");
+        let q = admin.from("atendimento_contato_notas").delete().eq("id", nid).eq("telefone", c.telefone);
+        if (!podeTriar(papel)) q = q.eq("autor", eu);
+        await q;
+        break;
+      }
+      case "bloquear": case "desbloquear": {
+        if (!podeTriar(papel)) throw new Erro("Só a recepção ou a diretoria bloqueiam contatos.", 403);
+        if (b.acao === "bloquear") {
+          const { error } = await admin.from("atendimento_bloqueados").upsert({ telefone: c.telefone, nome: c.nome, motivo: String(b.motivo ?? "").trim().slice(0, 300) || null, bloqueado_por: eu });
+          if (error) throw new Erro(/atendimento_bloqueados|42P01/.test(error.message) ? "Falta rodar a migration 0185." : "Não foi possível bloquear.", 503);
+          await atualizar({ status: "resolvida", resolvida_em: new Date().toISOString(), nao_lidas: 0 });
+        } else {
+          await admin.from("atendimento_bloqueados").delete().eq("telefone", c.telefone);
+        }
+        await eventoAtendimento({ conversa_id: c.id, acao: "bloqueio", autor: eu, texto: b.acao === "bloquear" ? "Contato bloqueado: mensagens novas não abrem conversa." : "Contato desbloqueado." });
+        await logAudit({ user_id: eu, acao: "atendimento_" + b.acao, entidade: "atendimento_conversas", entidade_id: c.id });
+        break;
+      }
+      case "copiloto": {
+        const modo = b.modo === "resumir" ? "resumir" : "sugerir";
+        if (!iaConfigurada()) throw new Erro("A IA está desligada (falta ANTHROPIC_API_KEY no servidor).", 503);
+        const limite = await limitar("copiloto:" + eu, 20, 600);
+        if (!limite.permitido) return respostaLimite(limite, "pedidos ao copiloto");
+        const [msgs, notas] = await Promise.all([
+          admin.from("whatsapp_mensagens").select("direcao, texto, created_at").eq("conversa_id", c.id).neq("status", "apagada").order("created_at", { ascending: false }).limit(60),
+          admin.from("atendimento_eventos").select("texto, created_at").eq("conversa_id", c.id).eq("acao", "nota").order("created_at", { ascending: false }).limit(20),
+        ]);
+        const linhas: LinhaConversa[] = [
+          ...(msgs.data ?? []).map((m) => ({ de: m.direcao === "entrada" ? "cliente" as const : "equipe" as const, texto: String(m.texto ?? ""), quando: m.created_at as string })),
+          ...(notas.data ?? []).map((n) => ({ de: "nota" as const, texto: String(n.texto ?? ""), quando: n.created_at as string })),
+        ].filter((l) => l.texto).sort((x, y) => x.quando.localeCompare(y.quando));
+        if (!linhas.length) throw new Erro("A conversa ainda não tem mensagens para o copiloto ler.");
+        const texto = await copiloto(modo, linhas).catch((e) => { console.error("copiloto:", e); return null; });
+        if (texto === null) throw new Erro("O copiloto não respondeu agora. Tente de novo em instantes.", 503);
+        if (!texto) throw new Erro("O copiloto não quis sugerir nada para esta conversa.");
+        return NextResponse.json({ ok: true, texto });
       }
       default:
         throw new Erro("Ação desconhecida.");

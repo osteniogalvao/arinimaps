@@ -3,7 +3,6 @@ import { BookOpen, FilePen, Search } from "lucide-react";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { acessoAtendimento } from "@/lib/atendimento-acesso";
 import { temSetor } from "@/lib/authz";
-import NavAtendimento from "@/components/atendimento/NavAtendimento";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
 
 export const metadata = { title: "Central de Ajuda" };
@@ -40,7 +39,6 @@ export default async function CentralAjuda({ searchParams }: PageProps<"/admin/a
         <h1 className="lp-display text-2xl text-texto">Central de Ajuda</h1>
         {edita && <Link href="/admin/conhecimento" className="inline-flex items-center gap-1.5 text-sm font-semibold text-verde hover:underline underline-offset-4"><FilePen className="size-4" /> Escrever ou editar artigos</Link>}
       </div>
-      <NavAtendimento atual="ajuda" triagem={triagem} diretoria={diretoria} />
 
       <div className="cartao grid min-h-[60vh] overflow-hidden !p-0 lg:grid-cols-[340px_minmax(0,1fr)]">
         <aside className="border-linha lg:border-r">

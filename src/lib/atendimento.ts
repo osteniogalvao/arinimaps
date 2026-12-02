@@ -37,7 +37,12 @@ export type Conversa = {
   ari_ativa_em?: string | null; ari_dia?: string | null; ari_respostas_dia?: number | null; ari_ultimo_imovel?: string | null;
   // 0184: adiar conversa
   adiada_ate?: string | null; adiada_em?: string | null;
+  // 0185: prioridade, quem segue e quem silenciou
+  prioridade?: Prioridade; participantes?: string[]; silenciada_por?: string[];
 };
+
+export const PRIORIDADES = ["urgente", "alta", "normal", "baixa"] as const;
+export type Prioridade = (typeof PRIORIDADES)[number];
 
 export type PapelAtendimento = "administrador" | "recepcao" | "atendente";
 
@@ -288,6 +293,9 @@ export async function entradaAtendimento(p: {
   const admin = supabaseAdmin();
   const agora = new Date().toISOString();
   const social = contatoSocial(p.telefone);
+  // contato bloqueado (0185): a mensagem fica gravada, mas não abre conversa nem dispara menu
+  const { data: bloqueado } = await admin.from("atendimento_bloqueados").select("telefone").eq("telefone", p.telefone).maybeSingle();
+  if (bloqueado) return true;
   // conversa das redes (Instagram/Messenger) só existe com a 0157; no WhatsApp a coluna canal fica no padrão
   await admin.from("atendimento_conversas").upsert(
     social ? { telefone: p.telefone, nome: p.nome || null, canal: canalDoContato(p.telefone) } : { telefone: p.telefone, nome: p.nome || null },
@@ -344,7 +352,10 @@ export async function entradaAtendimento(p: {
   }
 
   if (c.setor || c.responsavel) {
-    if (c.responsavel) await notificar(c.responsavel, "info", `${canalDoContatoRotulo(c.telefone)} de ${c.nome || contatoRotulo(c.telefone)}`, p.texto.slice(0, 200), `/admin/atendimento?conversa=${c.id}`);
+    // responsável e quem segue a conversa (0185), menos quem silenciou
+    const avisar = [...new Set([c.responsavel, ...(c.participantes ?? [])].filter(Boolean) as string[])]
+      .filter((u) => !(c.silenciada_por ?? []).includes(u));
+    await Promise.all(avisar.slice(0, 10).map((u) => notificar(u, "info", `${canalDoContatoRotulo(c.telefone)} de ${c.nome || contatoRotulo(c.telefone)}`, p.texto.slice(0, 200), `/admin/atendimento?conversa=${c.id}`)));
     return true;
   }
 

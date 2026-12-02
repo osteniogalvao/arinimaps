@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlarmClock, AlarmClockOff, ArrowLeft, Check, ChevronRight, Hand, Lock, Mic, Paperclip, Search, Send, Square, Trash2, X, Zap } from "lucide-react";
+import { AlarmClock, AlarmClockOff, ArrowLeft, Ban, Bell, BellOff, Check, ChevronRight, Hand, Lock, Mail, Mic, PanelRight, Paperclip, Search, Send, Smile, Sparkles, Square, Trash2, Users, X, Zap } from "lucide-react";
 import type { Macro } from "@/lib/atendimento-macros";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
 import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, STATUS_LABEL } from "@/lib/atendimento-rotulos";
@@ -16,6 +16,7 @@ type Dados = {
     id: string; codigo: string; telefone: string; nome: string | null; perfil_tipo: string | null; setor: string | null; responsavel: string | null;
     status: string; etiquetas: string[]; opportunity_id: string | null; crm_item_id: string | null; created_at: string;
     adiada_ate?: string | null; adiada_em?: string | null; ultima_entrada_em?: string | null;
+    prioridade?: string; participantes?: string[]; silenciada_por?: string[];
   };
   papel: string; eu: string; configurado: boolean;
   mensagens: Msg[]; eventos: Ev[]; equipe: Pessoa[];
@@ -26,7 +27,18 @@ type Dados = {
   pipelines: { id: string; nome: string }[];
   setores: { id: string; nome: string }[];
   pode: { triar: boolean; lead: boolean };
+  // 0185 (o que o atendimento da Arini Negócios tinha)
+  contato?: { notas: { id: string; texto: string; autor: string | null; created_at: string }[]; bloqueado: { motivo: string | null; created_at: string } | null; recursos0185: boolean };
+  atendente?: { disponibilidade: string; assinatura: string | null; assinar: boolean } | null;
+  ia?: boolean;
+  etiquetas_catalogo?: { nome: string; cor: string }[];
 };
+
+const PRIORIDADE: Record<string, { rotulo: string; cor: string }> = {
+  urgente: { rotulo: "Urgente", cor: "text-critico" }, alta: { rotulo: "Alta", cor: "text-ouro" },
+  normal: { rotulo: "Normal", cor: "text-texto-2" }, baixa: { rotulo: "Baixa", cor: "text-texto-2" },
+};
+const EMOJIS = "😀 😊 🙂 😉 😍 🤝 👍 👏 🙏 💪 👋 ✅ ❌ ⚠️ 📌 📍 🏠 🏡 🌾 🚜 📄 📝 📷 🎥 📞 💬 ⏰ 📅 💰 🔑 ❤️ 🎉 😅 🤔 😢 👀 ➡️ ⬇️ ☀️ 🌧️".split(" ");
 
 const ACAO: Record<string, string> = {
   criada: "Conversa criada", menu: "Menu automático", reconhecida: "Reconhecido pelo telefone", triagem: "Triagem",
@@ -61,6 +73,13 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
   const arquivoRef = useRef<HTMLInputElement>(null);
   const gravador = useRef<MediaRecorder | null>(null);
   const [gravando, setGravando] = useState(false);
+  // 0185: painel do contato, participantes, copiloto, emoji e @colega
+  const [lateral, setLateral] = useState(false);
+  const [participantes, setParticipantes] = useState<string[] | null>(null);
+  const [copiloto, setCopiloto] = useState<{ modo: string; texto: string } | null>(null);
+  const [pensando, setPensando] = useState(false);
+  const [emojis, setEmojis] = useState(false);
+  const [notaContato, setNotaContato] = useState("");
 
   const carregar = useCallback(async () => {
     const r = await fetch(`/api/admin/atendimento/${id}`).catch(() => null);
@@ -94,6 +113,23 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
     const termo = texto.slice(1).toLowerCase();
     return d.respostas.filter((r) => r.atalho.includes(termo) || r.titulo.toLowerCase().includes(termo)).slice(0, 6);
   }, [d, texto]);
+
+  const mencoes = useMemo(() => {
+    if (!d || !nota) return [];
+    const m = /@([^\s@]{0,20})$/.exec(texto);
+    if (!m) return [];
+    const termo = m[1].toLowerCase();
+    return d.equipe.filter((p) => p.user_id !== d.eu && p.nome.toLowerCase().includes(termo)).slice(0, 6);
+  }, [d, nota, texto]);
+
+  async function pedirCopiloto(modo: "sugerir" | "resumir") {
+    setPensando(true); setErro(""); setCopiloto(null);
+    const r = await fetch(`/api/admin/atendimento/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "copiloto", modo }) }).catch(() => null);
+    setPensando(false);
+    const j = await r?.json().catch(() => ({}));
+    if (!r?.ok) { setErro(j?.error ?? "O copiloto não respondeu."); return; }
+    setCopiloto({ modo, texto: j.texto });
+  }
 
   // macros (0179): carregadas uma vez; cada passo usa a mesma ação dos botões
   const [macros, setMacros] = useState<Macro[]>([]);
@@ -168,9 +204,13 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
   const adiada = !!c.adiada_ate && new Date(c.adiada_ate).getTime() > Date.now()
     && (!c.ultima_entrada_em || !c.adiada_em || c.ultima_entrada_em <= c.adiada_em);
   const pessoasDoDestino = d.equipe.filter((p) => !destino.setor || p.setores.includes(destino.setor));
+  const r0185 = !!d.contato?.recursos0185;
+  const silenciada = (c.silenciada_por ?? []).includes(d.eu);
+  const anexos = d.mensagens.filter((m) => MIDIA.includes(m.tipo) && m.status !== "apagada");
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full">
+    <div className="flex min-w-0 flex-1 flex-col">
       {/* cabeçalho */}
       <header className="space-y-2 border-b border-linha p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -230,8 +270,31 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
             </p>
             {c.etiquetas.map((e) => <span key={e} className="rounded-full bg-superficie px-2 text-[11px]">#{e}</span>)}
                   </div>
-        <div className="flex flex-wrap gap-3 text-xs font-semibold text-verde">
+        <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-verde">
           <span className="sr-only">Mais ações</span>
+          {r0185 && (
+            <label className="inline-flex items-center gap-1 text-texto-2">Prioridade
+              <select value={c.prioridade ?? "normal"} disabled={ocupado} onChange={(e) => void agir({ acao: "prioridade", valor: e.target.value })}
+                className={"rounded-md border border-linha bg-superficie px-1.5 py-0.5 text-xs font-semibold " + (PRIORIDADE[c.prioridade ?? "normal"]?.cor ?? "")}>
+                {Object.entries(PRIORIDADE).map(([v, p]) => <option key={v} value={v}>{p.rotulo}</option>)}
+              </select>
+            </label>
+          )}
+          {r0185 && <button type="button" onClick={() => setParticipantes(participantes ? null : [...(c.participantes ?? [])])} className="inline-flex items-center gap-1" title="Quem segue esta conversa recebe aviso de mensagem nova">
+            <Users className="size-3.5" /> Participantes ({(c.participantes ?? []).length})</button>}
+          {r0185 && <button type="button" disabled={ocupado} onClick={() => void agir({ acao: "silenciar", sim: !silenciada })} className="inline-flex items-center gap-1"
+            title={silenciada ? "Voltar a receber avisos desta conversa" : "Parar de receber avisos desta conversa"}>
+            {silenciada ? <><Bell className="size-3.5" /> Reativar avisos</> : <><BellOff className="size-3.5" /> Silenciar avisos</>}</button>}
+          <button type="button" disabled={ocupado} onClick={async () => { if (await agir({ acao: "nao_lida" })) router.push(voltar); }} className="inline-flex items-center gap-1" title="Marca como não lida e fecha a conversa">
+            <Mail className="size-3.5" /> Marcar como não lida</button>
+          {d.ia && <>
+            <button type="button" disabled={pensando} onClick={() => void pedirCopiloto("sugerir")} className="inline-flex items-center gap-1" title="Copiloto de IA: sugere a próxima resposta (você revisa antes de enviar)">
+              <Sparkles className="size-3.5 text-ouro" /> {pensando ? "Pensando…" : "Sugerir resposta"}</button>
+            <button type="button" disabled={pensando} onClick={() => void pedirCopiloto("resumir")} className="inline-flex items-center gap-1" title="Copiloto de IA: resume o atendimento">
+              <Sparkles className="size-3.5 text-ouro" /> Resumir</button>
+          </>}
+          <button type="button" onClick={() => setLateral(!lateral)} className="ml-auto inline-flex items-center gap-1" aria-expanded={lateral}>
+            <PanelRight className="size-3.5" /> {lateral ? "Esconder painel do contato" : "Painel do contato"}</button>
           <button onClick={() => { setPainel(painel === "etiquetas" ? "" : "etiquetas"); setEtiquetas(c.etiquetas.join(", ")); }}>Etiquetas</button>
           {d.pode.lead && !c.opportunity_id && <button onClick={() => setPainel(painel === "lead" ? "" : "lead")}>Criar lead no Comercial</button>}
           {!!d.pipelines.length && !c.crm_item_id && <button onClick={() => { setPainel(painel === "crm" ? "" : "crm"); setCrm({ pipeline: d.pipelines[0].id, titulo: "" }); }}>Abrir no CRM de {nomeSetor(c.setor)}</button>}
@@ -313,8 +376,48 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
             <label className="flex-1 text-xs">Etiquetas separadas por vírgula
               <input value={etiquetas} onChange={(e) => setEtiquetas(e.target.value)} className={CAMPO_COMPACTO + " mt-1 w-full"} placeholder="compra, urgente" />
             </label>
+            {!!d.etiquetas_catalogo?.length && (
+              <span className="flex w-full flex-wrap gap-1">
+                {d.etiquetas_catalogo.filter((t) => !etiquetas.split(",").map((x) => x.trim()).includes(t.nome)).map((t) => (
+                  <button key={t.nome} type="button" onClick={() => setEtiquetas([...etiquetas.split(",").map((x) => x.trim()).filter(Boolean), t.nome].join(", "))}
+                    className="flex items-center gap-1 rounded-full border border-linha px-2 py-0.5 text-[11px] hover:border-verde">
+                    <span className="size-2 rounded-full" style={{ background: t.cor }} />+ {t.nome}
+                  </button>
+                ))}
+              </span>
+            )}
             <button disabled={ocupado} className="btn-verde px-3 py-1.5 text-sm">Salvar</button>
           </form>
+        )}
+        {participantes && (
+          <form className="space-y-2 rounded-xl border border-linha p-3" onSubmit={async (e) => {
+            e.preventDefault();
+            if (await agir({ acao: "participantes", ids: participantes })) setParticipantes(null);
+          }}>
+            <p className="text-xs text-texto-2">Quem seguir a conversa recebe aviso a cada mensagem nova do cliente, além do responsável.</p>
+            <div className="grid max-h-40 gap-1 overflow-y-auto sm:grid-cols-2">
+              {d.equipe.map((p) => (
+                <label key={p.user_id} className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={participantes.includes(p.user_id)}
+                    onChange={(e) => setParticipantes(e.target.checked ? [...participantes, p.user_id] : participantes.filter((x) => x !== p.user_id))} />
+                  {p.nome}
+                </label>
+              ))}
+            </div>
+            <button disabled={ocupado} className="btn-verde px-3 py-1.5 text-sm">Salvar participantes</button>
+          </form>
+        )}
+        {copiloto && (
+          <div className="space-y-2 rounded-xl border border-ouro/50 bg-ouro/10 p-3 text-sm">
+            <p className="flex items-center gap-1 text-xs font-semibold text-texto-2"><Sparkles className="size-3.5 text-ouro" /> Copiloto · {copiloto.modo === "resumir" ? "resumo do atendimento" : "sugestão de resposta (revise antes de enviar)"}</p>
+            <p className="whitespace-pre-wrap text-texto">{copiloto.texto}</p>
+            <div className="flex gap-2">
+              {copiloto.modo === "sugerir"
+                ? <button type="button" onClick={() => { setNota(false); setTexto(copiloto.texto); setCopiloto(null); }} className="btn-verde px-3 py-1 text-xs">Usar na resposta</button>
+                : <button type="button" onClick={() => { setNota(true); setTexto("Resumo: " + copiloto.texto); setCopiloto(null); }} className="btn-verde px-3 py-1 text-xs">Guardar como nota interna</button>}
+              <button type="button" onClick={() => setCopiloto(null)} className="btn-contorno px-3 py-1 text-xs">Descartar</button>
+            </div>
+          </div>
         )}
       </header>
 
@@ -375,6 +478,20 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
         if (!texto.trim()) return;
         if (await agir(nota ? { acao: "nota", texto } : { acao: "responder", texto })) setTexto("");
       }}>
+        {!!mencoes.length && (
+          <ul className="absolute bottom-full left-3 right-3 mb-1 divide-y divide-linha overflow-hidden rounded-xl border border-linha bg-superficie shadow-lg">
+            {mencoes.map((p) => (
+              <li key={p.user_id}><button type="button" onClick={() => setTexto(texto.replace(/@([^\s@]{0,20})$/, "@" + p.nome + " "))} className="block w-full px-3 py-2 text-left text-sm hover:bg-superficie-2">
+                @{p.nome} <span className="text-xs text-texto-2">recebe aviso desta nota</span>
+              </button></li>
+            ))}
+          </ul>
+        )}
+        {emojis && (
+          <div className="absolute bottom-full right-3 mb-1 grid w-72 grid-cols-8 gap-1 rounded-xl border border-linha bg-superficie p-2 shadow-lg">
+            {EMOJIS.map((e) => <button key={e} type="button" onClick={() => { setTexto(texto + e); setEmojis(false); }} className="rounded p-1 text-lg hover:bg-superficie-2">{e}</button>)}
+          </div>
+        )}
         {!!sugestoes.length && (
           <ul className="absolute bottom-full left-3 right-3 mb-1 divide-y divide-linha overflow-hidden rounded-xl border border-linha bg-superficie shadow-lg">
             {sugestoes.map((r) => (
@@ -387,6 +504,9 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
         <div className="flex gap-1 text-xs font-semibold">
           <button type="button" onClick={() => setNota(false)} className={"rounded-md px-2.5 py-1 " + (!nota ? "bg-verde text-white" : "text-texto-2 hover:bg-superficie-2")}>Responder</button>
           <button type="button" onClick={() => setNota(true)} className={"inline-flex items-center gap-1 rounded-md px-2.5 py-1 " + (nota ? "bg-ouro/20 text-texto" : "text-texto-2 hover:bg-superficie-2")}><Lock className="size-3" /> Nota interna</button>
+          <button type="button" onClick={() => setEmojis(!emojis)} aria-label="Emoji" title="Emoji" className="ml-auto rounded-md px-2 py-1 text-texto-2 hover:bg-superficie-2"><Smile className="size-4" /></button>
+          {nota && <span className="self-center font-normal text-texto-2">Use @nome para avisar um colega</span>}
+          {!nota && d.atendente?.assinar && <span className="self-center font-normal text-texto-2">Vai com a sua assinatura</span>}
         </div>
         <div className="flex gap-2">
           <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={2}
@@ -412,6 +532,70 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
         </div>
         {erro && <p className="text-xs text-critico" role="alert">{erro}</p>}
       </form>
+    </div>
+
+    {/* painel do contato (como no atendimento da Arini Negócios) */}
+    {lateral && (
+      <aside className="w-72 shrink-0 space-y-4 overflow-y-auto border-l border-linha bg-superficie-2/40 p-4 text-sm" aria-label="Painel do contato">
+        <section className="space-y-1">
+          <h3 className="text-[11px] font-bold uppercase tracking-wide text-texto-2">Contato</h3>
+          <p className="font-semibold text-texto">{c.nome || contatoRotulo(c.telefone)}</p>
+          <p className="text-xs text-texto-2">{canalDoContatoRotulo(c.telefone)}{canalDoContatoRotulo(c.telefone) === "WhatsApp" ? " · " + c.telefone : ""}</p>
+          {c.perfil_tipo && <p className="text-xs text-texto-2">{PERFIL_LABEL[c.perfil_tipo] ?? c.perfil_tipo}{d.perfil ? ` · ${d.perfil.nome}${d.perfil.email ? " · " + d.perfil.email : ""}` : ""}</p>}
+          <p className="text-xs text-texto-2">Desde {hora(c.created_at)}</p>
+          {d.contato?.bloqueado && <p className="rounded-md bg-critico/10 px-2 py-1 text-xs font-semibold text-critico">Bloqueado{d.contato.bloqueado.motivo ? `: ${d.contato.bloqueado.motivo}` : ""}</p>}
+        </section>
+        <section className="space-y-1">
+          <h3 className="text-[11px] font-bold uppercase tracking-wide text-texto-2">Conversa</h3>
+          <p className="text-xs text-texto-2">{c.codigo} · {STATUS_LABEL[c.status] ?? c.status} · {nomeSetor(c.setor)}</p>
+          <p className="text-xs text-texto-2">Prioridade {PRIORIDADE[c.prioridade ?? "normal"]?.rotulo ?? "Normal"} · {c.responsavel ? `com ${nomeDe.get(c.responsavel) ?? "responsável"}` : "sem responsável"}</p>
+          {!!c.etiquetas.length && <p className="flex flex-wrap gap-1">{c.etiquetas.map((e) => <span key={e} className="rounded-full bg-superficie px-2 text-[11px]">#{e}</span>)}</p>}
+        </section>
+        <section className="space-y-1">
+          <h3 className="text-[11px] font-bold uppercase tracking-wide text-texto-2">CRM</h3>
+          {d.oportunidade ? <Link className="block text-xs text-verde underline" href={`/admin/oportunidades/${d.oportunidade.id}`}>Negociação {d.oportunidade.codigo} · {d.oportunidade.etapa}</Link> : <p className="text-xs text-texto-2">Sem negociação no Comercial.</p>}
+          {d.crm_item && <Link className="block text-xs text-verde underline" href={`/admin/crm/item/${d.crm_item.id}`}>{d.crm_item.codigo} · {d.crm_item.titulo}</Link>}
+        </section>
+        <section className="space-y-1">
+          <h3 className="text-[11px] font-bold uppercase tracking-wide text-texto-2">Anexos desta conversa ({anexos.length})</h3>
+          {anexos.slice(-12).reverse().map((m) => (
+            <a key={m.id} href={`/api/admin/atendimento/midia/${m.id}`} target="_blank" rel="noreferrer" className="block truncate text-xs text-verde underline">
+              {({ image: "Foto", audio: "Áudio", video: "Vídeo", document: "Documento", sticker: "Figurinha" } as Record<string, string>)[m.tipo] ?? m.tipo} · {hora(m.created_at)}
+            </a>
+          ))}
+          {!anexos.length && <p className="text-xs text-texto-2">Nenhum arquivo.</p>}
+        </section>
+        {r0185 ? (
+          <section className="space-y-2">
+            <h3 className="text-[11px] font-bold uppercase tracking-wide text-texto-2">Notas do contato</h3>
+            <p className="text-[11px] text-texto-2">Ficam com o contato, em todas as conversas dele.</p>
+            <form className="space-y-1" onSubmit={async (e) => { e.preventDefault(); if (notaContato.trim() && await agir({ acao: "nota_contato", texto: notaContato })) setNotaContato(""); }}>
+              <textarea value={notaContato} onChange={(e) => setNotaContato(e.target.value)} rows={2} placeholder="Ex.: prefere falar à tarde" className={CAMPO_COMPACTO + " w-full"} />
+              <button disabled={ocupado || !notaContato.trim()} className="btn-verde px-3 py-1 text-xs">Salvar nota</button>
+            </form>
+            {(d.contato?.notas ?? []).map((n) => (
+              <div key={n.id} className="rounded-lg border border-linha bg-superficie p-2 text-xs">
+                <p className="whitespace-pre-wrap text-texto">{n.texto}</p>
+                <p className="mt-1 flex items-center justify-between text-[11px] text-texto-2">
+                  <span>{n.autor ? nomeDe.get(n.autor) ?? "equipe" : "equipe"} · {hora(n.created_at)}</span>
+                  {(n.autor === d.eu || d.pode.triar) && <button type="button" onClick={() => void agir({ acao: "remover_nota_contato", nota_id: n.id })} aria-label="Remover nota" className="hover:text-critico"><Trash2 className="size-3" /></button>}
+                </p>
+              </div>
+            ))}
+          </section>
+        ) : <p className="text-xs text-texto-2">Notas do contato, prioridade e bloqueio aparecem depois da migration 0185.</p>}
+        {r0185 && d.pode.triar && (
+          <section>
+            {d.contato?.bloqueado
+              ? <button type="button" disabled={ocupado} onClick={() => void agir({ acao: "desbloquear" })} className="btn-contorno w-full px-3 py-1.5 text-xs">Desbloquear contato</button>
+              : <button type="button" disabled={ocupado} onClick={() => {
+                  const motivo = prompt("Bloquear este contato? As mensagens novas dele não vão abrir conversa. Motivo (opcional):");
+                  if (motivo !== null) void agir({ acao: "bloquear", motivo });
+                }} className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-critico/50 px-3 py-1.5 text-xs font-semibold text-critico hover:bg-critico/10"><Ban className="size-3.5" /> Bloquear contato</button>}
+          </section>
+        )}
+      </aside>
+    )}
     </div>
   );
 }

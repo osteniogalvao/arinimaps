@@ -243,6 +243,10 @@ async function processarFiltros() {
     const minutos = Math.min(15, Math.max(1, Number(config?.valor) || 10));
     proximaBusca = Date.now() + minutos * 60_000;
     await db.query("select fn_filtro_corresponder()");
+    // 0185: encerra as conversas do atendimento paradas há X dias (desligado quando não configurado)
+    await db.query("select fn_atendimento_auto_resolver() as n").then(({ rows }) => {
+      if (rows[0]?.n) console.log(`[atendimento] ${rows[0].n} conversa(s) encerrada(s) por falta de movimento`);
+    }).catch((e) => { if (e.code !== "42883") console.error("[atendimento] encerrar sozinho:", e.code ?? e.name); });
     if (process.env.SITE_URL && process.env.SAUDE_TOKEN) {
       for (const rota of ["avisos-imoveis","avisos-territoriais","assinaturas","comunicados","campanhas"]) {
         const r = await fetch(`${process.env.SITE_URL}/api/interno/${rota}`, {

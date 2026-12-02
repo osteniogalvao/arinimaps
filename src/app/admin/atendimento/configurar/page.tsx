@@ -2,10 +2,11 @@ import Link from "next/link";
 import { exigirSetor } from "@/lib/setores-servidor";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
-import NavAtendimento from "@/components/atendimento/NavAtendimento";
 import { falta0156, lerMenu } from "@/lib/atendimento";
 import { setoresDe } from "@/lib/setores";
 import ConfigAtendimento from "@/components/atendimento/ConfigAtendimento";
+import ConfigExtraAtendimento from "@/components/atendimento/ConfigExtraAtendimento";
+import { evolutionAjustes, evolutionConfigurada, EvolutionErro } from "@/lib/whatsapp/evolution";
 import type { HorarioSetor } from "@/lib/atendimento-horario";
 import { telegramConfigurado } from "@/lib/meta-mensagens";
 
@@ -15,7 +16,7 @@ export const metadata = { title: "Configurar atendimento" };
 export default async function ConfigurarAtendimento() {
   await exigirSetor("diretoria");
   const admin = supabaseAdmin();
-  const [{ menu, opcoes, erro }, respostas, equipe, prazo, horarios, chatSite, crmAuto] = await Promise.all([
+  const [{ menu, opcoes, erro }, respostas, equipe, prazo, horarios, chatSite, crmAuto, etiquetas, ligacoes] = await Promise.all([
     lerMenu(),
     admin.from("atendimento_respostas").select("id, atalho, titulo, texto, setor").order("atalho"),
     admin.from("profiles").select("user_id, nome, role, setores, atendimento_recepcao").in("role", ["admin_central", "analista_arini"]).eq("ativo", true).order("nome"),
@@ -24,6 +25,11 @@ export default async function ConfigurarAtendimento() {
     admin.from("settings").select("valor").eq("chave", "atendimento_chat_site").maybeSingle(),
     // a 0183 grava esta chave: sem ela, a tela não oferece autoatendimento nem CRM automático
     admin.from("settings").select("valor").eq("chave", "atendimento_crm_automatico").maybeSingle(),
+    // 0185: catálogo de etiquetas e ajustes do número na Evolution
+    admin.from("atendimento_etiquetas").select("nome, cor, descricao").order("nome"),
+    evolutionConfigurada()
+      ? evolutionAjustes().then((l) => ({ l, erro: null }), (e) => ({ l: null, erro: e instanceof EvolutionErro ? `A Evolution não respondeu: ${e.mensagem}` : "A Evolution não respondeu." }))
+      : Promise.resolve({ l: null, erro: "O WhatsApp não está na Evolution; recusar ligações e os demais ajustes do número só existem lá." }),
   ]);
   if (erro || !menu) {
     return (
@@ -36,7 +42,6 @@ export default async function ConfigurarAtendimento() {
   return (
     <div className="space-y-5">
       <CabecalhoPagina titulo="Configurar atendimento" eyebrow="Diretoria" />
-      <NavAtendimento atual="configurar" triagem diretoria />
       <p className="text-sm text-texto-2">
         Um número de WhatsApp para a empresa toda. O cliente recebe o menu, escolhe o assunto e cai na fila do setor; quem já tem negociação
         aberta vai direto ao corretor, e proprietário ou parceiro reconhecido pelo telefone pula o menu. O que não for escolhido fica na caixa
@@ -57,6 +62,11 @@ export default async function ConfigurarAtendimento() {
           user_id: p.user_id as string, nome: (p.nome as string) || "Sem nome", diretoria: p.role === "admin_central",
           recepcao: !!p.atendimento_recepcao, setores: setoresDe(p.role as string, p.setores as string[] | null),
         }))}
+      />
+      <ConfigExtraAtendimento
+        autoResolverDias={"auto_resolver_dias" in menu ? (menu as { auto_resolver_dias: number | null }).auto_resolver_dias : undefined}
+        etiquetas={etiquetas.error ? null : etiquetas.data ?? []}
+        ligacoes={ligacoes.l} ligacoesErro={ligacoes.erro}
       />
     </div>
   );

@@ -14,7 +14,8 @@ function ambiente() {
   const dono=randomUUID(),vendas=randomUUID(),juridico=randomUUID(),recepcao=randomUUID(),id=randomUUID(),funil=randomUUID();
   const c={id,codigo:"AT-QA",telefone:"5511000000000",nome:"Contato sintético",setor:null,responsavel:null,status:"aberta",crm_item_id:null,opportunity_id:null,nao_lidas:1,etiquetas:[],resolvida_em:null};
   const tab={atendimento_conversas:[c],profiles:[{user_id:dono,role:"admin_central",ativo:true},{user_id:vendas,role:"analista_arini",setores:["comercial"],ativo:true},{user_id:juridico,role:"analista_arini",setores:["juridico"],ativo:true},{user_id:recepcao,role:"analista_arini",setores:["suporte"],ativo:true,atendimento_recepcao:true}],atendimento_eventos:[],crm_itens:[],crm_item_eventos:[],whatsapp_mensagens:[],opportunity_events:[],
-    atendimento_respostas:[],crm_pipelines:[{id:funil,nome:"Vendas",setor:"comercial",ativo:true}],crm_etapas:[{id:randomUUID(),pipeline_id:funil,ordem:0,nome:"Entrada",sla_horas:24,final:false}]};
+    atendimento_respostas:[],crm_pipelines:[{id:funil,nome:"Vendas",setor:"comercial",ativo:true}],crm_etapas:[{id:randomUUID(),pipeline_id:funil,ordem:0,nome:"Entrada",sla_horas:24,final:false}],
+    atendimento_contato_notas:[],atendimento_bloqueados:[],atendimento_atendentes:[],atendimento_etiquetas:[]};
   let ator={userId:dono,ehArini:true,setores:setores.SETOR_IDS};const envios=[],avisos=[];
   const db={from(tabela){assert.ok(Object.hasOwn(tab,tabela),tabela);let op="select",dados;const filtros=[];
     const exec=(single=false)=>{let linhas=tab[tabela].filter(r=>filtros.every(([k,v])=>Array.isArray(v)?v.includes(r[k]):r[k]===v));
@@ -35,7 +36,7 @@ function ambiente() {
   const meta={MetaErro:class extends Error {},telefoneWhatsapp:t=>t,whatsappConfigurado:()=>true};
   const deps={"server-only":{},"@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/authz":auth,"@/lib/meta":meta,"@/lib/meta-mensagens":social,"@/lib/notificacoes":{notificar:async(...v)=>avisos.push(v)},"@/lib/atendimento-rotulos":rotulos,"@/lib/atendimento-horario":horario,"next/server":{NextResponse:Response,after:()=>{}},"@/lib/rural/atendimento-whatsapp":{pedidoAtendimento:()=>null,respostaAtendimento:async()=>({texto:""})},"@/lib/atendimento-ari":{ariLigada:async()=>false,buscaClaraDeImovel:()=>false,codigoNoTexto:()=>null,pedeHumano:()=>false,responderComAri:async()=>null}};
   const atendimento=carregar("lib/atendimento.ts",deps);
-  const api=carregar("app/api/admin/atendimento/[id]/route.ts",{...deps,"next/server":{NextResponse:Response},"@/lib/audit":{logAudit:async()=>{}},"@/lib/seguranca/limite":{limitar:async()=>({permitido:true}),respostaLimite:()=>Response.json({}, {status:429})},"@/lib/crmSetores":regras,"@/lib/setores":setores,"@/lib/atendimento":atendimento});
+  const api=carregar("app/api/admin/atendimento/[id]/route.ts",{...deps,"next/server":{NextResponse:Response},"@/lib/audit":{logAudit:async()=>{}},"@/lib/seguranca/limite":{limitar:async()=>({permitido:true}),respostaLimite:()=>Response.json({}, {status:429})},"@/lib/crmSetores":regras,"@/lib/setores":setores,"@/lib/atendimento":atendimento,"@/lib/ia/config":{iaConfigurada:()=>false},"@/lib/ia/copiloto":{copiloto:async()=>null}});
   return {c,tab,dono,vendas,juridico,recepcao,funil,envios,avisos,como(userId,lista,somenteLeitura=false){ator={userId,ehArini:true,setores:lista,somenteLeitura};},get:()=>api.GET(new Request("https://local.invalid/api/admin/atendimento/"+id),{params:Promise.resolve({id})}),post:b=>api.POST(new Request("https://local.invalid/api/admin/atendimento/"+id,{method:"POST",body:JSON.stringify(b)}),{params:Promise.resolve({id})})};
 }
 
