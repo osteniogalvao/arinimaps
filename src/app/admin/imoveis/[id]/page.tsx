@@ -392,14 +392,14 @@ export default async function AnaliseImovel
 
       <PainelFluxoImovel propertyId={p.id} />
 
-      {!["vendido", "historico", "reprovado"].includes(p.status) && (eu.role === "admin_central" || decide || eu.setores.includes("comercial")) && (
+      {!["vendido", "historico", "reprovado", "inativo"].includes(p.status) && (eu.role === "admin_central" || decide || eu.setores.includes("comercial")) && (
         <Bloco titulo="Vendido" subtitulo="Vendeu? Tire o anúncio do ar e guarde o valor real da venda. O valor não aparece no site: alimenta a avaliação da região.">
           <MarcarVendido propertyId={p.id} valorPedido={p.valor == null ? null : Number(p.valor)} />
         </Bloco>
       )}
 
       <Bloco titulo="Decisão" className="border-l-4 border-l-verde">
-        {decide ? <DecisaoBotoes propertyId={p.id} />
+        {decide ? <DecisaoBotoes propertyId={p.id} status={p.status} />
           : <p className="text-sm text-texto-2">A decisão sobre o anúncio é do setor de Operações. Para pedir um ajuste, use a conversa abaixo.</p>}
       </Bloco>
 

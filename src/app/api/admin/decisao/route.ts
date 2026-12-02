@@ -25,6 +25,41 @@ async function emailDoAnunciante(propertyId: string): Promise<string | null> {
   return null;
 }
 
+/** Troca o erro técnico do banco por uma frase que a equipe entende. */
+function mensagemSimples(msg: string): string {
+  const t = /Transição de status inválida: (\w+) → (\w+)/.exec(msg);
+  if (t) return "Este passo não vale para a situação atual do imóvel. Atualize a página e escolha uma das opções mostradas.";
+  return msg;
+}
+
+/** Aprova o vínculo de propriedade do anúncio (proprietário), criando-o se faltar. Devolve erro em texto simples. */
+async function aprovarVinculo(propertyId: string, ator: string): Promise<string | null> {
+  const admin = supabaseAdmin();
+  const { data: im } = await admin.from("properties").select("owner_id").eq("id", propertyId).single();
+  if (!im?.owner_id) return null; // parceiro/corretor: a autorização do proprietário já é conferida acima
+  let { data: c } = await admin.from("propriedade_claims").select("id, estado, revisao").eq("anuncio_id", propertyId).maybeSingle();
+  if (c?.estado === "APROVADA") return null;
+  if (c?.estado === "REPROVADA")
+    return "A verificação de propriedade deste imóvel foi recusada antes (outra pessoa pediu o mesmo imóvel). Confira em Cadastros > Verificações.";
+  if (!c) {
+    const { data: o } = await admin.from("owners").select("profile_id").eq("id", im.owner_id).single();
+    const { data: chaves } = await admin.rpc("claim_chaves_anuncio", { p_id: propertyId });
+    const ins = await admin.from("propriedade_claims")
+      .insert({ titular_id: o?.profile_id, anuncio_id: propertyId, chaves: chaves ?? [], estado: "EM_ANALISE" })
+      .select("id, estado, revisao").single();
+    if (ins.error || !ins.data) return "Não foi possível registrar a verificação de propriedade. Tente de novo.";
+    c = ins.data;
+  }
+  const { error } = await admin.rpc("claim_decidir", {
+    p_id: c.id, p_revisao: c.revisao, p_estado: "APROVADA", p_motivo: "Aprovada junto com o anúncio (matrícula conferida).", p_ator: ator,
+  });
+  if (error) {
+    if (/comprovante/i.test(error.message)) return "Falta o documento do imóvel (matrícula ou escritura). Peça ao anunciante em \"Pedir complemento\".";
+    return "Não foi possível confirmar o dono deste imóvel. Atualize a página e tente de novo; se continuar, veja Cadastros > Verificações.";
+  }
+  return null;
+}
+
 // "complementar" (Fluxograma §7) é o mesmo status `correcao`, com pendência
 // de dados em vez de erro: o anunciante vê "Aguardando complemento".
 const ACOES_IMOVEL = ["em_analise", "aprovado", "correcao", "complementar", "reprovado", "publicado", "suspenso"];
@@ -92,6 +127,15 @@ export async function POST(request: Request) {
       }
     }
 
+    // Verificação de propriedade (0091): o banco não deixa aprovar/publicar imóvel de proprietário
+    // sem o vínculo aprovado, que ficava numa segunda fila escondida (Cadastros > Verificações).
+    // Carlos, 02/12/2026: "aparece sempre essa mensagem". Aqui a matrícula já foi conferida
+    // (checagem acima), então a própria aprovação da Matriz aprova também o vínculo.
+    if (["aprovado", "publicado"].includes(acao)) {
+      const erroVinculo = await aprovarVinculo(id, user.id);
+      if (erroVinculo) return NextResponse.json({ error: erroVinculo }, { status: 409 });
+    }
+
     const statusNovo = acao === "complementar" ? "correcao" : acao;
     const { error } = await admin
       .from("properties")
@@ -101,7 +145,7 @@ export async function POST(request: Request) {
         pendencia_tipo: acao === "correcao" ? "correcao" : acao === "complementar" ? "complemento" : null,
       })
       .eq("id", id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 }); // transição inválida cai aqui
+    if (error) return NextResponse.json({ error: mensagemSimples(error.message) }, { status: 400 });
 
     // §3: aprovar é o ato da Matriz que valida a divisa — se a versão atual
     // ainda está "informada pelo usuário", passa a validada. Nunca derruba a decisão.

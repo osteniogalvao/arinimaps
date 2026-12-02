@@ -6,7 +6,8 @@ import { termoBusca } from "@/components/admin/BuscaLista";
 import { CabecalhoPagina, Etiqueta, Vazio } from "@/components/ui/Pagina";
 import { CAMPO_COMPACTO, CODIGO, TABELA, TABELA_CAIXA, TBODY, TH, THEAD, TR } from "@/components/admin/estilos";
 import Resumo from "@/components/admin/Resumo";
-import { ExternalLink, Search } from "lucide-react";
+import { ExternalLink, FileText, Search } from "lucide-react";
+import SelectFiltro from "@/components/ui/SelectFiltro";
 
 export const metadata = { title: "Consulta de imóveis" };
 
@@ -48,7 +49,7 @@ export default async function ConsultaImoveis({ searchParams }: PageProps<"/admi
   return (
     <div className="space-y-6">
       <CabecalhoPagina eyebrow="Comercial" titulo="Consulta de imóveis"
-        subtitulo="Imóveis disponíveis para oferecer ao cliente. Abra o anúncio para mandar o link." />
+        subtitulo={"Imóveis disponíveis para oferecer ao cliente. \"Ver anúncio\" abre o link para mandar; \"Ficha\" abre os dados internos (vendido, documentos, aprovação)."} />
       <Resumo itens={[
         { rotulo: "Disponíveis", valor: urbanos + rurais, tom: "verde", href: "/admin/consulta-imoveis" },
         { rotulo: "Urbanos", valor: urbanos, href: "/admin/consulta-imoveis?tipo=urbano", ativo: tipo === "urbano" },
@@ -60,13 +61,13 @@ export default async function ConsultaImoveis({ searchParams }: PageProps<"/admi
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-texto-2" />
           <input name="q" defaultValue={q} placeholder="Código ou nome do imóvel" className={CAMPO_COMPACTO + " w-full pl-9"} />
         </label>
-        <select name="tipo" defaultValue={tipo} aria-label="Tipo" className={CAMPO_COMPACTO}>
+        <SelectFiltro name="tipo" defaultValue={tipo} aria-label="Tipo" className={CAMPO_COMPACTO}>
           <option value="">Urbano e rural</option><option value="urbano">Urbano</option><option value="rural">Rural</option>
-        </select>
-        <select name="municipio" defaultValue={mun} aria-label="Município" className={CAMPO_COMPACTO}>
+        </SelectFiltro>
+        <SelectFiltro name="municipio" defaultValue={mun} aria-label="Município" className={CAMPO_COMPACTO}>
           <option value="">Todos os municípios</option>
           {(municipios ?? []).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
-        </select>
+        </SelectFiltro>
         <input name="min" defaultValue={min ?? ""} inputMode="numeric" placeholder="Valor mínimo (R$)" aria-label="Valor mínimo" className={CAMPO_COMPACTO} />
         <input name="max" defaultValue={max ?? ""} inputMode="numeric" placeholder="Valor máximo (R$)" aria-label="Valor máximo" className={CAMPO_COMPACTO} />
         <div className="flex gap-2 md:col-span-6">
@@ -90,7 +91,11 @@ export default async function ConsultaImoveis({ searchParams }: PageProps<"/admi
                   <td className="px-4 py-3.5">{p.municipality?.nome ?? "—"}</td>
                   <td className="px-4 py-3.5 tabular-nums whitespace-nowrap">{formatBRL(p.valor)}</td>
                   <td className="px-4 py-3.5"><Etiqueta tom={p.status === "em_negociacao" ? "ouro" : "verde"}>{STATUS_LABEL[p.status]}</Etiqueta></td>
-                  <td className="px-4 py-3.5 text-right">
+                  <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                    <Link href={`/admin/imoveis/${p.id}`}
+                      className="mr-4 inline-flex items-center gap-1.5 text-sm font-semibold text-texto hover:underline underline-offset-4">
+                      <FileText className="size-4" /> Ficha
+                    </Link>
                     <a href={`/imovel/${encodeURIComponent(p.codigo)}`} target="_blank" rel="noreferrer"
                       className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-verde hover:underline underline-offset-4">
                       Ver anúncio <ExternalLink className="size-4" />
