@@ -149,8 +149,9 @@ async function copiarFotos(propertyId: string, fotos: string[], orcamento: { res
   const admin = supabaseAdmin();
   const salvas: string[] = [];
   let ordem = 0;
+  let completo = true;
   for (const url of fotos) {
-    if (orcamento.restante <= 0) break;
+    if (orcamento.restante <= 0) { completo = false; break; }
     orcamento.restante--;
     try {
       const r = await fetch(url, { signal: AbortSignal.timeout(15_000), redirect: "error" });
@@ -169,20 +170,30 @@ async function copiarFotos(propertyId: string, fotos: string[], orcamento: { res
       // foto que não baixa fica de fora; a próxima rodada tenta de novo se a lista mudar
     }
   }
-  return salvas;
+  return { salvas, completo };
 }
+
+/**
+ * O que gravar em `origem_fotos`. Tentou a lista inteira (o orçamento da
+ * rodada não acabou no meio): grava a lista de lá, mesmo que alguma foto não
+ * tenha baixado (formato que não aceitamos, arquivo apagado lá). Antes
+ * gravava só as salvas, e uma única foto ruim fazia a lista "mudar" toda
+ * rodada: apagava e baixava todas de novo a cada 5 minutos, para sempre.
+ * Cortado pelo orçamento: grava só as salvas, e a próxima rodada completa.
+ */
+const fotosRegistradas = (pedidas: string[], r: { salvas: string[]; completo: boolean }) => (r.completo ? pedidas : r.salvas);
 
 async function trocarFotos(propertyId: string, fotos: string[], orcamento: { restante: number }) {
   const admin = supabaseAdmin();
   const { data: antigas } = await admin.from("property_media").select("id, storage_path").eq("property_id", propertyId).eq("tipo", "foto");
   if (fotos.length > orcamento.restante) return null; // sem folga nesta rodada: tenta na próxima, sem apagar nada
-  const salvas = await copiarFotos(propertyId, fotos, orcamento);
-  if (fotos.length && !salvas.length) return null;
+  const r = await copiarFotos(propertyId, fotos, orcamento);
+  if (fotos.length && !r.salvas.length) return null;
   if (antigas?.length) {
     await admin.from("property_media").delete().in("id", antigas.map((m) => m.id));
     await admin.storage.from("media").remove(antigas.map((m) => m.storage_path as string));
   }
-  return salvas;
+  return fotosRegistradas(fotos, r);
 }
 
 export type ResultadoRecebimento = { codigo: string; acao: "criado" | "atualizado" | "para_aprovar" | "sem_mudanca" | "ignorado" | "erro"; codigo_brasil?: string; status?: string; detalhe?: string };
@@ -223,8 +234,8 @@ export async function receberImovel(i: ImovelNegocios, orcamento: { restante: nu
       });
       if (!municipio) await admin.rpc("fn_set_property_municipality", { p_property_id: novo.id });
     }
-    const salvas = await copiarFotos(novo.id, i.fotos, orcamento);
-    await admin.from("properties").update({ caracteristicas: { ...caracteristicasDe(i, rural), origem_fotos: salvas } }).eq("id", novo.id);
+    const copia = await copiarFotos(novo.id, i.fotos, orcamento);
+    await admin.from("properties").update({ caracteristicas: { ...caracteristicasDe(i, rural), origem_fotos: fotosRegistradas(i.fotos, copia) } }).eq("id", novo.id);
     await Promise.all([
       registrarOrigemDado({
         propertyId: novo.id, campo: "cadastro", origem: "matriz", userId: autor,
