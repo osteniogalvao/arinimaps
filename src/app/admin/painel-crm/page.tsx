@@ -11,6 +11,22 @@ import MetricasSistema from "@/components/admin/MetricasSistema";
 import BaterPonto from "@/components/ponto/BaterPonto";
 import { diaSP, horaSP } from "@/lib/ponto";
 import { ArrowRight, Building2, CircleAlert, FileCheck2, TrendingUp, Users } from "lucide-react";
+import { imoveisEsperandoSetor } from "@/lib/imoveis-setor-servidor";
+import type { SetorId } from "@/lib/setores";
+
+/**
+ * Abas por setor no topo, como no Dashboard do antigo ("Todos os setores, Captação,
+ * Marketing, Jurídico, Financeiro, Recepção / Leads"). Cada aba filtra os números e
+ * mostra o que está esperando aquele setor. Só a Diretoria e Operações filtram (igual ao antigo).
+ */
+const ABAS_SETOR: { id: SetorId | ""; rotulo: string; status?: string[] }[] = [
+  { id: "", rotulo: "Todos os setores" },
+  { id: "operacoes", rotulo: "Captação", status: ["rascunho", "pendente", "em_analise", "correcao"] },
+  { id: "marketing", rotulo: "Marketing", status: ["em_analise", "aprovado", "publicado"] },
+  { id: "juridico", rotulo: "Jurídico", status: ["pendente", "em_analise"] },
+  { id: "financeiro", rotulo: "Financeiro", status: ["publicado", "em_negociacao", "vendido"] },
+  { id: "comercial", rotulo: "Recepção / Leads", status: ["publicado", "em_negociacao"] },
+];
 
 /**
  * Dashboard do CRM Arini Brasil, no desenho do Dashboard do CRM da Arini
@@ -24,8 +40,12 @@ const FECHADAS = "(fechado,pos_venda,perdido)";
 // ordem das etapas do imóvel, do cadastro à venda
 const ETAPAS = ["rascunho", "pendente", "em_analise", "correcao", "aprovado", "publicado", "em_negociacao", "vendido", "suspenso", "inativo", "reprovado"];
 
-export default async function PainelCrm() {
+export default async function PainelCrm({ searchParams }: PageProps<"/admin/painel-crm">) {
   const user = await exigirEquipe();
+  const sp = await searchParams;
+  const podeFiltrar = user.setores.includes("diretoria") || user.setores.includes("operacoes");
+  const aba = ABAS_SETOR.find((a) => a.id === sp.setor && podeFiltrar) ?? ABAS_SETOR[0];
+  const fila = aba.id ? await imoveisEsperandoSetor(aba.id) : null;
   const menu = new Set(menuCrm(user.setores).map((i) => i.href));
   const pode = (href: string) => (menu.has(href) ? href : undefined);
   const admin = supabaseAdmin();
@@ -54,7 +74,7 @@ export default async function PainelCrm() {
       : Promise.resolve({ data: [] as { valor_final: number }[], error: null }),
   ]);
 
-  const etapas = porEtapa.filter(([, n]) => n > 0);
+  const etapas = porEtapa.filter(([st, n]) => n > 0 && (!aba.status || aba.status.includes(st)));
   const maior = Math.max(1, ...etapas.map(([, n]) => n));
   const fechadoMes = vendas.data.reduce((s, v) => s + Number(v.valor_final ?? 0), 0);
   const nomesSetores = user.role === "admin_central" ? "Diretoria (todos os setores)"
@@ -74,6 +94,40 @@ export default async function PainelCrm() {
       <CabecalhoPagina eyebrow="CRM Arini Brasil" titulo="Dashboard"
         subtitulo={<>Olá, {(user.nome ?? "").split(" ")[0] || "equipe"}. Setor: <span className="text-ouro">{nomesSetores}</span></>} />
 
+      {podeFiltrar && (
+        <nav aria-label="Filtrar por setor" className="flex flex-wrap gap-2">
+          {ABAS_SETOR.map((a) => (
+            <Link key={a.id || "todos"} href={a.id ? `/admin/painel-crm?setor=${a.id}` : "/admin/painel-crm"}
+              aria-current={a.id === aba.id ? "page" : undefined}
+              className={"rounded-full border px-4 py-1.5 text-sm font-semibold transition-colors " +
+                (a.id === aba.id ? "border-verde bg-verde text-white" : "border-linha-forte text-texto-2 hover:border-verde hover:text-texto")}>
+              {a.rotulo}
+            </Link>
+          ))}
+        </nav>
+      )}
+
+      {fila && (
+        <Secao titulo={`Esperando ${aba.rotulo === "Captação" ? "a aprovação" : "o " + aba.rotulo} (${fila.length})`}>
+          {fila.length === 0 ? <p className="cartao p-6 text-texto-2">Nada esperando este setor.</p> : (
+            <ul className="cartao divide-y divide-linha overflow-hidden">
+              {fila.slice(0, 10).map((i) => (
+                <li key={i.id}>
+                  <Link href={`/admin/imoveis/${i.id}${aba.id === "juridico" ? "#documentos" : aba.id === "marketing" ? "#divulgacao" : "#decisao"}`}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 hover:bg-superficie-2">
+                    <span className="min-w-0 flex-1 truncate font-medium text-texto">{i.titulo}</span>
+                    <span className="text-xs text-texto-2">{i.codigo}</span>
+                    <span className={"text-xs font-semibold " + (i.docsOk ? "text-verde" : "text-texto-2")}>{i.docsOk ? "Documento conferido" : "Documento a conferir"}</span>
+                    <span className="text-xs text-texto-2">{i.fotos} foto(s)</span>
+                    <ArrowRight className="size-4 text-verde" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Secao>
+      )}
+
       {pontoHoje && <section className="cartao flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
           <p className="text-sm text-texto-2">Meu ponto hoje</p>
@@ -84,10 +138,13 @@ export default async function PainelCrm() {
       </section>}
 
       <Indicadores itens={[
-        { rotulo: "Imóveis", valor: imoveis, icone: Building2, href: pode("/admin/consulta-imoveis") },
+        // "Imóveis" contava todos os cadastrados (41) e abria a Consulta, que só lista os disponíveis (4):
+        // o Carlos entendeu que eram 41 para aprovar (vídeo de 02/12/2026). Agora o rótulo diz o que é e abre a lista completa.
+        { rotulo: "Imóveis cadastrados", valor: imoveis, icone: Building2, href: pode("/admin/imoveis") ?? pode("/admin/consulta-imoveis"),
+          nota: `${porEtapa.filter(([st]) => ["aprovado", "publicado", "em_negociacao"].includes(st)).reduce((n, [, q]) => n + q, 0)} disponíveis para venda` },
         { rotulo: "Leads ativos", valor: leads, icone: Users, href: pode("/admin/leads") },
         { rotulo: "Aprovações pendentes", valor: analise + marketing, icone: FileCheck2, destaque: analise + marketing > 0,
-          href: pode("/admin/aprovacoes") ?? pode("/admin/imoveis"), nota: `${analise} anúncio(s) · ${marketing} no marketing` },
+          href: pode("/admin/aprovacoes") ?? (user.setores.includes("operacoes") ? "/admin/setor/operacoes#imoveis" : pode("/admin/imoveis")), nota: `${analise} anúncio(s) · ${marketing} no marketing` },
         { rotulo: "Contas vencidas", valor: vencidas, icone: CircleAlert, destaque: vencidas > 0, href: pode("/admin/financeiro") },
       ]} />
 

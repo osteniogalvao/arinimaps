@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { COOKIE_PAINEL, painelValido } from "@/lib/paineis";
+import { COOKIE_PAINEL, ehColaborador, inicioColaborador, painelValido } from "@/lib/paineis";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirEquipe } from "@/lib/setores-servidor";
-import { SETORES, setorPorId, type SetorId } from "@/lib/setores";
+import { SETORES, setorPorId, setoresDe, type SetorId } from "@/lib/setores";
 import { formatBRL } from "@/lib/format";
 import { ArrowRight, CalendarClock, CircleAlert, ListChecks, UsersRound } from "lucide-react";
 import { contar, ICONE_SETOR, LinkAcao, Secao } from "@/components/admin/Painel";
@@ -30,6 +30,9 @@ export default async function Matriz({ searchParams }: PageProps<"/admin">) {
   // quem ainda não escolheu entre o CRM e o sistema completo escolhe primeiro
   // e quem está no CRM tem o Dashboard do CRM como início
   const painel = painelValido((await cookies()).get(COOKIE_PAINEL)?.value);
+  // colaborador: o início é o painel do setor dele (Carlos, 02/12/2026)
+  const meusSetores = setoresDe(user.role, user.setores);
+  if (ehColaborador(meusSetores) && !sp.sem_acesso) redirect(inicioColaborador(meusSetores));
   if (!painel && !sp.sem_acesso) redirect("/admin/escolher");
   if (painel === "crm" && !sp.sem_acesso) redirect("/admin/painel-crm");
   const semAcesso = sp.sem_acesso;

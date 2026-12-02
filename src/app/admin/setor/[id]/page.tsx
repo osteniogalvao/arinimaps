@@ -4,7 +4,8 @@ import { exigirSetor } from "@/lib/setores-servidor";
 import { SETOR_IDS, setorPorId, type SetorId } from "@/lib/setores";
 import { ETAPAS, ETAPA_LABEL } from "@/lib/funil";
 import { lerAgendaSetores } from "@/lib/agenda-setores-servidor";
-import MesaSetor, { type ConversaMesa, type Funil, type TarefaMesa } from "@/components/admin/MesaSetor";
+import MesaSetor, { type AvisoMesa, type ConversaMesa, type Funil, type ObservacaoMesa, type TarefaMesa } from "@/components/admin/MesaSetor";
+import { imoveisEsperandoSetor } from "@/lib/imoveis-setor-servidor";
 
 export const metadata = { title: "Setor" };
 
@@ -25,7 +26,7 @@ export default async function MesaDoSetor({ params }: PageProps<"/admin/setor/[i
   const { id: bruto } = await params;
   if (!SETOR_IDS.includes(bruto as SetorId)) notFound();
   const id = bruto as SetorId;
-  await exigirSetor(id);
+  const eu = await exigirSetor(id);
   const setor = setorPorId(id)!;
   const diretoria = id === "diretoria";
   const admin = supabaseAdmin();
@@ -51,8 +52,18 @@ export default async function MesaDoSetor({ params }: PageProps<"/admin/setor/[i
   const tarefas = admin.from("tasks").select("id, titulo, prazo, prioridade, status")
     .eq("setor", id).in("status", ABERTAS).order("prazo", { ascending: true, nullsFirst: false }).limit(300);
 
-  const [rConversas, rFunis, rOport, rTarefas, agenda] = await Promise.all([
+  // 5. imóveis esperando o setor, meus avisos e as observações que os setores deixaram (Carlos, 02/12/2026:
+  // "clica no setor e aparece tudo do setor, com as notificações e as observações de cada setor")
+  const avisos = admin.from("notificacoes").select("id, nivel, titulo, texto, link, created_at")
+    .eq("user_id", eu.id).is("lida_em", null).order("created_at", { ascending: false }).limit(6);
+  let obs = admin.from("imovel_observacoes")
+    .select("id, setor, texto, created_at, property:properties(id, codigo, titulo)")
+    .order("created_at", { ascending: false }).limit(6);
+  if (!diretoria) obs = obs.eq("setor", id);
+
+  const [rConversas, rFunis, rOport, rTarefas, agenda, imoveis, rAvisos, rObs] = await Promise.all([
     conversas, funisSetor, oportunidades, tarefas, lerAgendaSetores([id], hoje, em14),
+    imoveisEsperandoSetor(id), avisos, obs,
   ]);
 
   const funis: Funil[] = [];
@@ -87,6 +98,8 @@ export default async function MesaDoSetor({ params }: PageProps<"/admin/setor/[i
     <MesaSetor setor={setor} hoje={hoje}
       conversas={(rConversas.data ?? []) as ConversaMesa[]} conversasErro={!!rConversas.error}
       funis={funis} agenda={agenda}
-      tarefas={(rTarefas.data ?? []) as TarefaMesa[]} tarefasErro={!!rTarefas.error} />
+      tarefas={(rTarefas.data ?? []) as TarefaMesa[]} tarefasErro={!!rTarefas.error}
+      imoveis={imoveis} avisos={(rAvisos.data ?? []) as AvisoMesa[]}
+      observacoes={(rObs.data ?? []) as unknown as ObservacaoMesa[]} />
   );
 }

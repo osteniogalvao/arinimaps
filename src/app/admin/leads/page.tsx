@@ -27,6 +27,8 @@ export default async function AdminLeads({ searchParams }: PageProps<"/admin/lea
   const corretor = UUID.test(um("corretor")) ? um("corretor") : um("corretor") === "sem" ? "sem" : "";
   const temperatura = TEMPERATURAS.includes(um("temperatura") as Temperatura) ? um("temperatura") : "";
   const etiqueta = um("etiqueta").trim().toLowerCase().slice(0, 30);
+  // filtro por origem em chips, como na lista de leads da Arini Negócios
+  const origem = ORIGEM_LABEL[um("origem")] ? um("origem") : "";
   const admin = supabaseAdmin();
   const CAMPOS = `
       id, codigo, etapa, created_at,
@@ -38,6 +40,7 @@ export default async function AdminLeads({ searchParams }: PageProps<"/admin/lea
   const monta = (campos: string, completo: boolean) => {
     let q = admin.from("oportunidades_oficiais").select(campos).order("created_at", { ascending: false }).limit(200);
     if (etapa) q = q.eq("etapa", etapa);
+    if (origem) q = q.eq("lead.origem", origem);
     if (busca) {
       const d = soDigitos(busca);
       const termo = busca.replace(/[%,()*]/g, " ");
@@ -74,10 +77,10 @@ export default async function AdminLeads({ searchParams }: PageProps<"/admin/lea
   const opps = (r.error ? (await monta(CAMPOS, false)).data : r.data) as unknown as Linha[] | null;
   const nome = new Map(equipe.map((m) => [m.user_id, m.nome]));
   const agora = Date.now();
-  const filtrosAtivos = !!(busca || etapa || corretor || temperatura || etiqueta);
+  const filtrosAtivos = !!(busca || etapa || corretor || temperatura || etiqueta || origem);
   const exportar = new URLSearchParams(Object.entries({ etapa, corretor: UUID.test(corretor) ? corretor : "", temperatura }).filter(([, v]) => v));
   const qs = (extra: Record<string, string>) => {
-    const u = new URLSearchParams(Object.entries({ q: busca, etapa, corretor, temperatura, etiqueta }).filter(([, v]) => v));
+    const u = new URLSearchParams(Object.entries({ q: busca, etapa, corretor, temperatura, etiqueta, origem }).filter(([, v]) => v));
     for (const [k, v] of Object.entries(extra)) u.set(k, v);
     const s = u.toString();
     return s ? `?${s}` : "";
@@ -113,7 +116,18 @@ export default async function AdminLeads({ searchParams }: PageProps<"/admin/lea
         </span>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-xs font-semibold text-texto-2">Origem:</span>
+        {[["", "Todas"], ...Object.entries(ORIGEM_LABEL)].map(([v, rot]) => {
+          const u = new URLSearchParams(qs({}).slice(1));
+          if (v) u.set("origem", v); else u.delete("origem");
+          const s = u.toString();
+          return <Link key={v || "todas"} href={`/admin/leads${s ? `?${s}` : ""}`} className={aba(origem === v)}>{rot}</Link>;
+        })}
+      </div>
+
       <form className="cartao flex flex-wrap items-end gap-3 p-4" action="/admin/leads">
+        {origem && <input type="hidden" name="origem" value={origem} />}
         {visao !== "todos" && <input type="hidden" name={visao === "followup" ? "followup" : visao} value="1" />}
         <label className="flex min-w-56 flex-1 flex-col gap-1 text-xs font-semibold text-texto-2">Buscar
           <input name="q" defaultValue={busca} placeholder="Nome, e-mail, telefone ou OP-000123" className={CAMPO_COMPACTO} />
