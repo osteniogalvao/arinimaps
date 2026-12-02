@@ -29,7 +29,7 @@ import { SETORES, type ItemMenu, type Setor, type SetorId } from "@/lib/setores"
 import Avatar from "@/components/shell/Avatar";
 import { useNaoLidosSuporte } from "@/components/suporte/useNaoLidos";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { ehTelaAtendimento, ehTelaCrm, GRUPOS_CRM, menuCrm, type GrupoCrm, type Painel } from "@/lib/paineis";
+import { abasPara, ehTelaAtendimento, ehTelaCrm, GRUPOS_CRM, maeDaAba, menuCrm, type GrupoCrm, type Painel } from "@/lib/paineis";
 import { ArrowLeftRight, Archive, FileSignature } from "lucide-react";
 
 /**
@@ -206,6 +206,7 @@ export default function AdminShell({
   }
   // "Mais" do menu geral fica fechado até a pessoa abrir (ou estar numa dessas telas)
   const [maisAberto, setMaisAberto] = useState(false);
+  const [maisSetorMao, setMaisSetor] = useState(false);
   // setores abertos à mão no menu (o setor da tela atual já vem aberto)
   const [abertosMao, setAbertosMao] = useState<Record<string, boolean>>({});
   // 10.2: selo de chamados esperando a equipe (só para quem atua no Suporte)
@@ -219,8 +220,10 @@ export default function AdminShell({
   // é o do CRM, mesmo que a pessoa tenha escolhido o Sistema completo
   // Colaborador (não é da Diretoria): um menu só, com tudo dos setores dele, sem "Trocar painel"
   // (áudio do Carlos, 02/12/2026 11h27). Os três painéis ficam para a Diretoria.
+  // 02/12/2026 (Stenio: "ainda mais parecido com o Arini Negócios"): o colaborador usa o menu do CRM,
+  // como no antigo, só com as telas do setor dele; o resto do setor fica recolhido em "Mais do setor".
   const colaborador = !setores.includes("diretoria");
-  const noCrm = !colaborador && (painel === "crm" || painel === "atendimento" || ehTelaCrm(caminho));
+  const noCrm = colaborador || painel === "crm" || painel === "atendimento" || ehTelaCrm(caminho);
   // painel do Atendimento: o menu lateral é o do próprio atendimento (CascaAtendimento)
   const noAtendimento = ehTelaAtendimento(caminho);
   // Sistema completo: as telas do CRM saem do menu (moram no painel do CRM);
@@ -230,11 +233,22 @@ export default function AdminShell({
   const meusSetores = SETORES.filter((st) => setores.includes(st.id))
     .filter((st) => colaborador || semCrm(st.itens).length > 0);
   const menuDoCrmAgrupado: (ItemMenu & { grupo: GrupoCrm })[] = [
-    ...menuCrm(setores).map((i) => ({ href: i.href, rotulo: i.rotulo, icone: "", grupo: i.grupo })),
-    // gestor de setor: a equipe do setor no lugar de "Usuários" (que é da Diretoria)
-    ...(setores.includes("diretoria") ? [] : setores.slice(0, 1).map((id) => ({ href: equipeDoSetor(id), rotulo: "Equipe do setor", icone: "", grupo: "gestao" as GrupoCrm }))),
+    // no antigo o Dashboard do colaborador era o do setor dele: aqui, o painel do setor (tudo do setor numa tela)
+    ...menuCrm(setores).map((i) => ({
+      href: colaborador && i.href === "/admin/painel-crm" && setores[0] ? mesaDoSetor(setores[0]) : i.href,
+      rotulo: i.rotulo, icone: "", grupo: i.grupo,
+    })),
   ];
-  const menuDoCrm: ItemMenu[] = menuDoCrmAgrupado;
+  // telas do setor que não são do CRM (Cartografia, Suporte, ajustes do Comercial...): recolhidas em "Mais do setor"
+  const maisDoSetor: ItemMenu[] = colaborador
+    ? meusSetores.flatMap((st) => [...st.itens, { href: equipeDoSetor(st.id), rotulo: "Equipe do setor", icone: "☺" }])
+      .filter((i, k, todos) => !ehTelaCrm(i.href) && !menuDoCrmAgrupado.some((m) => m.href === i.href) && todos.findIndex((x) => x.href === i.href) === k)
+    : [];
+  const menuDoCrm: ItemMenu[] = [...menuDoCrmAgrupado, ...maisDoSetor];
+  // tela que é aba de outra (Funil é aba de Leads, Caixa é aba do Financ. Empresa...)
+  const maeAtual = noCrm ? maeDaAba(caminho) : null;
+  const abasAtuais = maeAtual ? abasPara(maeAtual, setores) : [];
+  const mostrarMaisSetor = maisSetorMao || maisDoSetor.some((i) => caminho === i.href || caminho.startsWith(i.href + "/"));
   const GRUPOS: Grupo[] = noCrm
     ? [{ id: "geral", titulo: "CRM Arini Brasil", itens: menuDoCrm }]
     : [
@@ -246,13 +260,14 @@ export default function AdminShell({
   const maisEspecifico = todos
     .filter((i) => ativo(i.href))
     .sort((x, y) => y.href.length - x.href.length)[0];
-  const aceso = (href: string) => maisEspecifico?.href === href;
+  const aceso = (href: string) => (maeAtual ? maeAtual === href : maisEspecifico?.href === href);
   // setor da tela atual: o primeiro setor do membro que tem a tela (telas
   // compartilhadas, como Tags e pixels, ficam no primeiro da lista)
   const grupoAtual = GRUPOS.find((g) => g.itens.some((i) => i.href === maisEspecifico?.href));
   const setorAtual = grupoAtual && grupoAtual.id !== "geral" ? meusSetores.find((st) => st.id === grupoAtual.id) ?? null : null;
 
-  const titulo = noAtendimento ? "Atendimento" : maisEspecifico?.rotulo ?? "Central Arini";
+  const abaAtual = abasAtuais.filter((a) => caminho === a.href || caminho.startsWith(a.href + "/")).sort((x, y) => y.href.length - x.href.length)[0];
+  const titulo = noAtendimento ? "Atendimento" : abaAtual && abaAtual.href !== maeAtual ? abaAtual.rotulo : maisEspecifico?.rotulo ?? "Central Arini";
   const TituloIcone = noAtendimento ? Inbox : (maisEspecifico && (ICONE_ITEM[maisEspecifico.href] ?? (setorAtual && aceso(mesaDoSetor(setorAtual.id)) ? ICONE_SETOR[setorAtual.id] : undefined))) || LayoutGrid;
   // Menu como no CRM da Arini Negócios: as telas do setor ficam direto no
   // menu lateral, sem abas no topo nem "Mais" (áudio do Carlos, 25/11/2026:
@@ -311,7 +326,7 @@ export default function AdminShell({
   // Menu do CRM: lista curta e plana, como no CRM da Arini Negócios
   const navegacaoCrm = (
     <div className="space-y-0.5">
-      {trocarPainel}
+      {!colaborador && trocarPainel}
       {/* atalho para o outro painel (o Atendimento é uma área só dele, como na Arini Negócios) */}
       <Link href="/admin/atendimento" onClick={() => setAberto(false)}
         className="mb-2 flex items-center gap-3 rounded-full bg-verde px-3.5 py-2 text-[0.92rem] font-semibold text-white transition-colors hover:bg-verde/90">
@@ -323,10 +338,18 @@ export default function AdminShell({
         return (
           <div key={"gc" + g.id} className={g.titulo ? "" : "pb-1"}>
             {g.titulo && tituloBloco(g.titulo)}
-            {itens.map((i) => linkMenu(i, "c" + i.href, ICONE_CRM[i.href] ?? ICONE_ITEM[i.href] ?? (i.rotulo === "Equipe do setor" ? UsersRound : Circle), aceso(i.href)))}
+            {itens.map((i) => linkMenu(i, "c" + i.href, ICONE_CRM[i.href] ?? ICONE_ITEM[i.href] ?? (i.rotulo === "Dashboard" ? LayoutGrid : Circle), aceso(i.href)))}
           </div>
         );
       })}
+      {maisDoSetor.length > 0 && (<>
+        <button type="button" aria-expanded={mostrarMaisSetor} onClick={() => setMaisSetor((v) => !v)}
+          className="mt-1 flex w-full items-center gap-3 rounded-full px-3.5 py-2 text-left text-[0.92rem] font-medium text-texto-2 transition-colors hover:bg-texto/8 hover:text-texto">
+          {mostrarMaisSetor ? <ChevronDown className="size-[18px] shrink-0" /> : <ChevronRight className="size-[18px] shrink-0" />}
+          <span>Mais do setor</span>
+        </button>
+        {mostrarMaisSetor && maisDoSetor.map((i) => linkMenu(i, "ms" + i.href, ICONE_ITEM[i.href] ?? (i.rotulo === "Equipe do setor" ? UsersRound : Circle), aceso(i.href)))}
+      </>)}
     </div>
   );
 
@@ -510,7 +533,24 @@ export default function AdminShell({
           </div>
         </header>
         <main className="flex-1 min-w-0">
-          <div className={noAtendimento ? "w-full px-3 py-4 md:px-5 md:py-5" : "mx-auto w-full max-w-[1280px] px-5 py-8 md:px-8 md:py-10"}>{children}</div>
+          <div className={noAtendimento ? "w-full px-3 py-4 md:px-5 md:py-5" : "mx-auto w-full max-w-[1280px] px-5 py-8 md:px-8 md:py-10"}>
+            {/* abas da tela, como no antigo (ex.: Leads | Funil | Cadastros parados) */}
+            {!noAtendimento && abasAtuais.length > 1 && (
+              <nav aria-label="Abas desta tela" className="-mt-2 mb-6 flex gap-1 overflow-x-auto border-b border-linha">
+                {abasAtuais.map((a) => {
+                  const ligada = abaAtual?.href === a.href;
+                  return (
+                    <Link key={a.href} href={a.href} aria-current={ligada ? "page" : undefined}
+                      className={"-mb-px shrink-0 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors " +
+                        (ligada ? "border-ouro text-texto" : "border-transparent text-texto-2 hover:text-texto")}>
+                      {a.rotulo}
+                    </Link>
+                  );
+                })}
+              </nav>
+            )}
+            {children}
+          </div>
         </main>
       </div>
     </div>

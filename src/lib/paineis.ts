@@ -40,74 +40,105 @@ export type GrupoCrm = "topo" | "dia" | "comercial" | "imoveis" | "juridico" | "
 export type ItemCrm = { href: string; rotulo: string; setores: SetorId[]; grupo: GrupoCrm };
 
 /**
- * Blocos do menu do CRM, na ordem de uso: o que se usa a toda hora primeiro,
- * as áreas de trabalho no meio e a gestão e as configurações no fim. O Chat e
- * a Caixa de entrada ficam no painel do Atendimento.
+ * Menu do CRM igual ao do CRM da Arini Negócios (pedido do Stenio, 02/12/2026:
+ * "reorganize o menu, todas as páginas do CRM, algo ainda mais parecido e
+ * organizado como o Arini Negócios"). Lista única e plana, na MESMA ORDEM do
+ * antigo (src/lib/permissions.ts do repositório arini, SECTOR_NAV), sem blocos.
+ * As telas que o antigo não tinha no menu viraram ABAS dentro da tela-mãe
+ * (como Comissões, Despesas e Caixa eram partes do Financ. Empresa no antigo).
  */
-export const GRUPOS_CRM: { id: GrupoCrm; titulo: string | null }[] = [
-  { id: "topo", titulo: null },
-  { id: "dia", titulo: "Meu dia" },
-  { id: "comercial", titulo: "Comercial" },
-  { id: "imoveis", titulo: "Imóveis e marketing" },
-  { id: "juridico", titulo: "Jurídico" },
-  { id: "financeiro", titulo: "Financeiro" },
-  { id: "gestao", titulo: "Gestão e configurações" },
+export const GRUPOS_CRM: { id: GrupoCrm; titulo: string | null }[] = [{ id: "topo", titulo: null }];
+
+const T = "topo" as const;
+export const MENU_CRM: ItemCrm[] = [
+  { href: "/admin/painel-crm", rotulo: "Dashboard", setores: [], grupo: T },
+  { href: "/admin/imoveis", rotulo: "Captação", setores: ["operacoes"], grupo: T },
+  { href: "/admin/marketing/fluxo", rotulo: "Marketing", setores: ["marketing", "operacoes", "diretoria"], grupo: T },
+  { href: "/admin/consulta-imoveis", rotulo: "Imóveis", setores: ["comercial", "operacoes", "marketing"], grupo: T },
+  { href: "/admin/proprietarios", rotulo: "Proprietários", setores: ["operacoes", "comercial", "juridico"], grupo: T },
+  { href: "/admin/corretores", rotulo: "Corretores", setores: ["comercial", "diretoria"], grupo: T },
+  { href: "/admin/clientes", rotulo: "Clientes", setores: ["comercial"], grupo: T },
+  { href: "/admin/aprovacoes", rotulo: "Aprovações", setores: ["diretoria"], grupo: T },
+  { href: "/admin/juridico", rotulo: "Jurídico", setores: ["juridico"], grupo: T },
+  { href: "/admin/leads", rotulo: "Leads", setores: ["comercial"], grupo: T },
+  { href: "/admin/agenda-setores", rotulo: "Agenda", setores: [], grupo: T },
+  { href: "/admin/financeiro/imovel", rotulo: "Financ. Imóvel", setores: ["financeiro"], grupo: T },
+  { href: "/admin/financeiro", rotulo: "Financ. Empresa", setores: ["financeiro"], grupo: T },
+  { href: "/admin/comissoes", rotulo: "Comissões", setores: ["financeiro"], grupo: T },
+  { href: "/admin/financeiro/alugueis", rotulo: "Aluguéis", setores: ["financeiro", "diretoria"], grupo: T },
+  { href: "/admin/relatorios", rotulo: "Relatórios", setores: ["diretoria"], grupo: T },
+  { href: "/admin/chat", rotulo: "Chat", setores: [], grupo: T },
+  { href: "/admin/ponto", rotulo: "Ponto", setores: [], grupo: T },
+  { href: "/admin/movimentacoes", rotulo: "Movimentações", setores: ["diretoria"], grupo: T },
+  { href: "/admin/notificacoes", rotulo: "Notificações", setores: [], grupo: T },
+  { href: "/admin/usuarios", rotulo: "Usuários", setores: ["diretoria"], grupo: T },
+  { href: "/admin/auditoria", rotulo: "Auditoria", setores: ["seguranca", "diretoria"], grupo: T },
 ];
 
 /**
- * Menu do CRM, com as telas equivalentes às do CRM da Arini Negócios e os
- * mesmos setores que cada página exige.
+ * Abas de cada tela do menu: as telas novas (que o antigo não tinha) moram
+ * dentro da tela-mãe. A primeira aba é a própria tela do menu.
  */
-export const MENU_CRM: ItemCrm[] = [
-  // o Chat e a Caixa de entrada moram no painel do Atendimento (01/12/2026)
-  { href: "/admin/painel-crm", rotulo: "Dashboard", setores: [], grupo: "topo" },
-  { href: "/admin/notificacoes", rotulo: "Notificações", setores: [], grupo: "topo" },
-  // meu dia
-  { href: "/admin/tarefas", rotulo: "Tarefas", setores: [], grupo: "dia" },
-  // auditoria 01/12/2026: no antigo a Agenda era de todos os setores
-  { href: "/admin/agenda-setores", rotulo: "Agenda", setores: [], grupo: "dia" },
-  // áudio do Carlos, 01/12/2026: cada setor com o seu CRM, delegar e receber automático
-  { href: "/admin/crm", rotulo: "CRMs dos setores", setores: [], grupo: "dia" },
-  { href: "/admin/ponto", rotulo: "Bater ponto", setores: [], grupo: "dia" },
-  // comercial
-  { href: "/admin/leads", rotulo: "Leads", setores: ["comercial"], grupo: "comercial" },
-  { href: "/admin/funil", rotulo: "Funil de leads", setores: ["comercial"], grupo: "comercial" },
-  // áudio do Carlos, 02/12/2026: quem começou no site e parou no meio
-  { href: "/admin/cadastros-parados", rotulo: "Cadastros parados", setores: ["comercial", "financeiro"], grupo: "comercial" },
-  { href: "/admin/agenda", rotulo: "Agenda comercial", setores: ["comercial"], grupo: "comercial" },
-  { href: "/admin/clientes", rotulo: "Clientes", setores: ["comercial"], grupo: "comercial" },
-  { href: "/admin/corretores", rotulo: "Corretores", setores: ["comercial", "diretoria"], grupo: "comercial" },
-  // auditoria 01/12/2026 (migration 0184): cadastros do antigo que faltavam
-  { href: "/admin/registros/parceiros", rotulo: "Parceiros", setores: ["comercial", "diretoria"], grupo: "comercial" },
-  { href: "/admin/registros/documentos-clientes", rotulo: "Docs. de clientes", setores: ["comercial", "juridico", "diretoria"], grupo: "comercial" },
-  // imóveis e marketing
-  { href: "/admin/imoveis", rotulo: "Captação", setores: ["operacoes"], grupo: "imoveis" },
-  { href: "/admin/consulta-imoveis", rotulo: "Imóveis", setores: ["comercial", "operacoes", "marketing"], grupo: "imoveis" },
-  { href: "/admin/proprietarios", rotulo: "Proprietários", setores: ["operacoes", "comercial", "juridico"], grupo: "imoveis" },
-  { href: "/admin/marketing/fluxo", rotulo: "Marketing", setores: ["marketing", "operacoes", "diretoria"], grupo: "imoveis" },
-  // auditoria 01/12/2026: "Integrações" do Marketing no antigo (aqui, Tags e pixels)
-  { href: "/admin/marketing/tags", rotulo: "Integrações", setores: ["marketing", "marketing_trafego"], grupo: "imoveis" },
-  // jurídico
-  { href: "/admin/juridico", rotulo: "Jurídico", setores: ["juridico"], grupo: "juridico" },
-  { href: "/admin/registros/contratos", rotulo: "Contratos", setores: ["juridico", "comercial", "operacoes", "diretoria"], grupo: "juridico" },
-  { href: "/admin/aprovacoes", rotulo: "Aprovações", setores: ["diretoria"], grupo: "juridico" },
-  // financeiro
-  { href: "/admin/financeiro/imovel", rotulo: "Financ. Imóvel", setores: ["financeiro"], grupo: "financeiro" },
-  { href: "/admin/financeiro", rotulo: "Financ. Empresa", setores: ["financeiro"], grupo: "financeiro" },
-  // auditoria 01/12/2026: despesas, caixa e resultado eram do Financ. Empresa do antigo
-  { href: "/admin/registros/despesas", rotulo: "Despesas", setores: ["financeiro", "diretoria"], grupo: "financeiro" },
-  { href: "/admin/financeiro/caixa", rotulo: "Caixa", setores: ["financeiro", "diretoria"], grupo: "financeiro" },
-  { href: "/admin/financeiro/resultado", rotulo: "Resultado", setores: ["financeiro", "diretoria"], grupo: "financeiro" },
-  { href: "/admin/comissoes", rotulo: "Comissões", setores: ["financeiro"], grupo: "financeiro" },
-  { href: "/admin/registros/comissoes-avulsas", rotulo: "Comissões avulsas", setores: ["financeiro", "diretoria"], grupo: "financeiro" },
-  { href: "/admin/financeiro/alugueis", rotulo: "Aluguéis", setores: ["financeiro", "diretoria"], grupo: "financeiro" },
-  // gestão e configurações (por último)
-  { href: "/admin/relatorios", rotulo: "Relatórios", setores: ["diretoria"], grupo: "gestao" },
-  { href: "/admin/movimentacoes", rotulo: "Movimentações", setores: ["diretoria"], grupo: "gestao" },
-  { href: "/admin/usuarios", rotulo: "Usuários", setores: ["diretoria"], grupo: "gestao" },
-  { href: "/admin/auditoria", rotulo: "Auditoria", setores: ["seguranca", "diretoria"], grupo: "gestao" },
-  { href: "/admin/crm-antigo", rotulo: "CRM antigo", setores: ["operacoes", "comercial"], grupo: "gestao" },
-];
+export type Aba = { href: string; rotulo: string; setores: SetorId[] };
+export const ABAS_CRM: Record<string, Aba[]> = {
+  "/admin/imoveis": [
+    { href: "/admin/imoveis", rotulo: "Captação", setores: ["operacoes"] },
+    { href: "/admin/crm-antigo", rotulo: "Do CRM antigo", setores: ["operacoes", "comercial"] },
+  ],
+  "/admin/marketing/fluxo": [
+    { href: "/admin/marketing/fluxo", rotulo: "Imóveis para divulgar", setores: ["marketing", "operacoes", "diretoria"] },
+    { href: "/admin/marketing/tags", rotulo: "Integrações", setores: ["marketing", "marketing_trafego"] },
+  ],
+  "/admin/clientes": [
+    { href: "/admin/clientes", rotulo: "Clientes", setores: ["comercial"] },
+    { href: "/admin/registros/parceiros", rotulo: "Parceiros", setores: ["comercial", "diretoria"] },
+    { href: "/admin/registros/documentos-clientes", rotulo: "Documentos", setores: ["comercial", "juridico", "diretoria"] },
+  ],
+  "/admin/juridico": [
+    { href: "/admin/juridico", rotulo: "Jurídico", setores: ["juridico"] },
+    { href: "/admin/registros/contratos", rotulo: "Contratos", setores: ["juridico", "comercial", "operacoes", "diretoria"] },
+  ],
+  "/admin/leads": [
+    { href: "/admin/leads", rotulo: "Leads", setores: ["comercial"] },
+    { href: "/admin/funil", rotulo: "Funil", setores: ["comercial"] },
+    { href: "/admin/cadastros-parados", rotulo: "Cadastros parados", setores: ["comercial", "financeiro"] },
+  ],
+  "/admin/agenda-setores": [
+    { href: "/admin/agenda-setores", rotulo: "Agenda", setores: [] },
+    { href: "/admin/agenda", rotulo: "Visitas e retornos", setores: ["comercial"] },
+    { href: "/admin/tarefas", rotulo: "Tarefas", setores: [] },
+    { href: "/admin/crm", rotulo: "Funis dos setores", setores: [] },
+  ],
+  "/admin/financeiro": [
+    { href: "/admin/financeiro", rotulo: "Visão geral", setores: ["financeiro"] },
+    { href: "/admin/registros/despesas", rotulo: "Despesas", setores: ["financeiro", "diretoria"] },
+    { href: "/admin/financeiro/caixa", rotulo: "Caixa", setores: ["financeiro", "diretoria"] },
+    { href: "/admin/financeiro/resultado", rotulo: "Resultado", setores: ["financeiro", "diretoria"] },
+  ],
+  "/admin/comissoes": [
+    { href: "/admin/comissoes", rotulo: "Comissões", setores: ["financeiro"] },
+    { href: "/admin/registros/comissoes-avulsas", rotulo: "Avulsas", setores: ["financeiro", "diretoria"] },
+  ],
+};
+
+/**
+ * Tela do menu (mãe) de uma aba, para acender o item certo no menu e mostrar as abas.
+ * Vence o endereço mais específico: "/admin/financeiro/imovel" é o Financ. Imóvel
+ * (item do menu), não uma aba do Financ. Empresa ("/admin/financeiro").
+ */
+export function maeDaAba(caminho: string): string | null {
+  const casa = (h: string) => caminho === h || caminho.startsWith(h + "/");
+  let melhor: { mae: string | null; tam: number } = { mae: null, tam: 0 };
+  for (const [mae, abas] of Object.entries(ABAS_CRM))
+    for (const a of abas) if (casa(a.href) && a.href.length > melhor.tam) melhor = { mae, tam: a.href.length };
+  for (const i of MENU_CRM) if (casa(i.href) && i.href.length > melhor.tam) melhor = { mae: ABAS_CRM[i.href] ? i.href : null, tam: i.href.length };
+  return melhor.mae;
+}
+
+/** Abas visíveis para quem tem estes setores (Diretoria vê todas). */
+export function abasPara(mae: string, setores: SetorId[]): Aba[] {
+  return (ABAS_CRM[mae] ?? []).filter((a) => a.setores.length === 0 || a.setores.some((s) => setores.includes(s)));
+}
 
 /**
  * Telas que moram no CRM: somem do menu do Sistema completo. Chat da equipe,
@@ -115,8 +146,9 @@ export const MENU_CRM: ItemCrm[] = [
  * dois painéis.
  */
 export const TELAS_CRM = new Set(
-  MENU_CRM.map((i) => i.href).filter((h) => !["/admin/chat", "/admin/ponto", "/admin/notificacoes", "/admin/crm", "/admin/tarefas", "/admin/agenda-setores",
-    "/admin/registros/despesas", "/admin/financeiro/caixa", "/admin/financeiro/resultado", "/admin/marketing/tags"].includes(h))
+  [...MENU_CRM.map((i) => i.href), ...Object.values(ABAS_CRM).flat().map((a) => a.href)]
+    .filter((h) => !["/admin/chat", "/admin/ponto", "/admin/notificacoes", "/admin/crm", "/admin/tarefas", "/admin/agenda-setores",
+      "/admin/registros/despesas", "/admin/financeiro/caixa", "/admin/financeiro/resultado", "/admin/marketing/tags"].includes(h))
 );
 
 /**
