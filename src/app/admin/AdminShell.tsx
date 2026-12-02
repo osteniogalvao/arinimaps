@@ -20,7 +20,7 @@ import {
   FileUp, Flag, GitCompareArrows, Handshake, Headset, History, KeyRound, Landmark, Layers, LayoutDashboard,
   LayoutGrid, ListChecks, LogOut, Map as IconeMapa, Megaphone, Menu, Package, Percent, Receipt, Scale, SearchX,
   Settings, Shield, ShieldCheck, UserCheck, UserRound, Users, UsersRound, Wallet, X, Bot, Shuffle, Trophy,
-  CalendarDays, Contact, Settings2, Inbox, MessagesSquare, MessageCircle, ListOrdered, Banknote, KeySquare, Workflow,
+  CalendarDays, Contact, Settings2, Inbox, UserRoundX, MessagesSquare, MessageCircle, ListOrdered, Banknote, KeySquare, Workflow,
 } from "lucide-react";
 import { Logo } from "@/components/shell/AppShell";
 import BotaoTema from "@/components/shell/BotaoTema";
@@ -105,6 +105,7 @@ const ICONE_ITEM: Record<string, LucideIcon> = {
   "/admin/funil": Filter,
   "/admin/empreendimentos": Grid3x3,
   "/admin/leads": Users,
+  "/admin/cadastros-parados": UserRoundX,
   "/admin/rodizio": Shuffle,
   "/admin/agenda": CalendarDays,
   "/admin/clientes": Contact,

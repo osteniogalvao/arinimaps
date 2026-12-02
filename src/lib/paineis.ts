@@ -72,6 +72,8 @@ export const MENU_CRM: ItemCrm[] = [
   // comercial
   { href: "/admin/leads", rotulo: "Leads", setores: ["comercial"], grupo: "comercial" },
   { href: "/admin/funil", rotulo: "Funil de leads", setores: ["comercial"], grupo: "comercial" },
+  // áudio do Carlos, 02/12/2026: quem começou no site e parou no meio
+  { href: "/admin/cadastros-parados", rotulo: "Cadastros parados", setores: ["comercial", "financeiro"], grupo: "comercial" },
   { href: "/admin/agenda", rotulo: "Agenda comercial", setores: ["comercial"], grupo: "comercial" },
   { href: "/admin/clientes", rotulo: "Clientes", setores: ["comercial"], grupo: "comercial" },
   { href: "/admin/corretores", rotulo: "Corretores", setores: ["comercial", "diretoria"], grupo: "comercial" },
