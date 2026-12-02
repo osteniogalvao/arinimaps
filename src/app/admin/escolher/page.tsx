@@ -1,4 +1,7 @@
+import { redirect } from "next/navigation";
 import { exigirEquipe } from "@/lib/setores-servidor";
+import { setoresDe } from "@/lib/setores";
+import { inicioColaborador } from "@/lib/paineis";
 import { Handshake, Inbox, LayoutGrid, ArrowRight } from "lucide-react";
 import { escolherPainel } from "./acoes";
 
@@ -9,6 +12,10 @@ import { escolherPainel } from "./acoes";
  */
 export default async function EscolherPainel() {
   const user = await exigirEquipe();
+  // Colaborador não escolhe painel: entra direto no setor dele, onde está tudo o que ele usa
+  // (áudio do Carlos, 02/12/2026 11h27). Os três painéis ficam só para a Diretoria.
+  const setores = setoresDe(user.role, user.setores);
+  if (!setores.includes("diretoria")) redirect(inicioColaborador(setores));
   const primeiro = (user.nome ?? "").split(" ")[0];
 
   const cartao = (painel: "crm" | "atendimento" | "sistema", Icone: typeof Handshake, titulo: string, texto: string, itens: string) => (

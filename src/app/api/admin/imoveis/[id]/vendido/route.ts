@@ -9,7 +9,19 @@ import { ator, temSetor } from "@/lib/authz";
  * e alimenta a avaliação da região; o site público continua sem mostrar valor (lib/vendidos).
  * Sem oportunidade aberta, cria uma de venda direta para o registro.
  */
-const FINAIS = ["vendido", "historico", "reprovado"];
+const FINAIS = ["vendido", "historico", "reprovado", "inativo"];
+
+/**
+ * Caminho de status até sair de venda, respeitando a regra do banco (fn_property_transition).
+ * Antes o update ia direto para "vendido" sem conferir o erro: em análise a venda era gravada
+ * mas o imóvel continuava na fila (Carlos, 02/12/2026). Imóvel ainda não publicado sai da fila
+ * como "inativo"; aprovado ou suspenso passa por "publicado" e vira "vendido".
+ */
+function caminho(status: string): string[] {
+  if (["publicado", "em_negociacao"].includes(status)) return ["vendido"];
+  if (["aprovado", "suspenso"].includes(status)) return ["publicado", "vendido"];
+  return ["inativo"];
+}
 
 export async function POST(request: Request, ctx: RouteContext<"/api/admin/imoveis/[id]/vendido">) {
   const { id } = await ctx.params;
@@ -61,8 +73,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/imove
     semComissao = true;
     await admin.from("opportunities").update({ etapa: "fechado" }).eq("id", opp);
   }
-  // Tira o anúncio do ar em qualquer etapa (aprovado, publicado, em negociação, suspenso...).
-  await admin.from("properties").update({ status: "vendido" }).eq("id", id).neq("status", "vendido");
+  // Tira o anúncio da venda seguindo a regra de status do banco, conferindo o erro (antes era ignorado).
+  const { data: agora } = await admin.from("properties").select("status").eq("id", id).single();
+  if (agora && !FINAIS.includes(agora.status)) {
+    for (const st of caminho(agora.status)) {
+      const { error: eSt } = await admin.from("properties").update({ status: st }).eq("id", id);
+      if (eSt) return NextResponse.json({ error: "A venda foi guardada, mas o imóvel não saiu da lista. Avise o suporte." }, { status: 409 });
+    }
+  }
   await admin.from("opportunity_events").insert({
     opportunity_id: opp, tipo: "anotacao", autor: a.userId,
     descricao: `Venda marcada pelo imóvel · R$ ${valor.toLocaleString("pt-BR")}${im.valor ? ` (pedido R$ ${Number(im.valor).toLocaleString("pt-BR")})` : ""}${observacao ? " · " + observacao : ""}${semComissao ? " · sem comissão automática" : ""}`,

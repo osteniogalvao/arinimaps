@@ -87,12 +87,19 @@ export default function MenuAtendimento({ caixas, triagem, diretoria }: { caixas
       </div>
       {!recolhido && (
         <div className="hidden space-y-1 pb-2 lg:block">
-          <Link href="/admin/escolher" className="flex items-center gap-2 rounded-lg border border-ouro/50 px-3 py-1.5 text-xs font-semibold text-ouro hover:bg-ouro/10">
-            <ArrowLeftRight className="size-3.5" /> Trocar painel
-          </Link>
-          <Link href="/admin/painel-crm" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-texto-2 hover:bg-superficie-2 hover:text-texto">
-            <Handshake className="size-3.5" /> Ir para o CRM
-          </Link>
+          {/* colaborador não escolhe painel: volta para o setor dele (Carlos, 02/12/2026) */}
+          {diretoria ? <>
+            <Link href="/admin/escolher" className="flex items-center gap-2 rounded-lg border border-ouro/50 px-3 py-1.5 text-xs font-semibold text-ouro hover:bg-ouro/10">
+              <ArrowLeftRight className="size-3.5" /> Trocar painel
+            </Link>
+            <Link href="/admin/painel-crm" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-texto-2 hover:bg-superficie-2 hover:text-texto">
+              <Handshake className="size-3.5" /> Ir para o CRM
+            </Link>
+          </> : (
+            <Link href="/admin/escolher" className="flex items-center gap-2 rounded-lg border border-ouro/50 px-3 py-1.5 text-xs font-semibold text-ouro hover:bg-ouro/10">
+              <ArrowLeftRight className="size-3.5" /> Voltar ao meu setor
+            </Link>
+          )}
         </div>
       )}
       {topo.map((i) => linha(i, true))}

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowRight, CalendarDays, CalendarPlus, Kanban, ListChecks, MessagesSquare, Users } from "lucide-react";
+import { ArrowRight, Bell, Building2, CalendarDays, CalendarPlus, CircleCheck, CircleDashed, Kanban, ListChecks, MessagesSquare, Users } from "lucide-react";
+import type { ImovelEsperando } from "@/lib/imoveis-setor-servidor";
 import type { LucideIcon } from "lucide-react";
 import type { Setor, SetorId } from "@/lib/setores";
 import type { CompromissoSetor } from "@/lib/agenda-setores";
@@ -16,16 +17,44 @@ const quando = (iso: string) => {
 export type Faixa = { rotulo: string; n: number; atrasados?: number };
 export type Funil = { id: string; nome: string; href: string; faixas: Faixa[]; abertos: number; atrasados: number };
 export type ConversaMesa = { id: string; codigo: string; nome: string | null; telefone: string; responsavel: string | null; nao_lidas: number; ultimo_texto: string | null; ultima_mensagem_em: string };
+export type AvisoMesa = { id: string; nivel: string | null; titulo: string; texto: string | null; link: string | null; created_at: string };
+export type ObservacaoMesa = { id: string; setor: string; texto: string; created_at: string; property: { id: string; codigo: string; titulo: string } | null };
 export type TarefaMesa = { id: string; titulo: string; prazo: string | null; prioridade: string | null; status: string };
 
 /** Desenho da visão geral do setor (dados vêm de app/admin/setor/[id]). */
-export default function MesaSetor({ setor, hoje, conversas, conversasErro, funis, agenda, tarefas, tarefasErro }: {
+/** O que a fila de imóveis pede a cada setor, em português simples. */
+const FILA_IMOVEIS: Partial<Record<SetorId, { titulo: string; texto: string; vazio: string; acao: string; ancora: string }>> = {
+  juridico: {
+    titulo: "Documentos para conferir", ancora: "#documentos", acao: "Conferir documentos",
+    texto: "Imóveis enviados para análise com a matrícula (ou edital) ainda não conferida. Abra, confira o documento e clique em \"marcar como conferido\".",
+    vazio: "Nenhum documento esperando o Jurídico.",
+  },
+  marketing: {
+    titulo: "Fotos e vídeos para cuidar", ancora: "#divulgacao", acao: "Ver fotos e vídeos",
+    texto: "Imóveis com fotos ou vídeos cuja divulgação ainda não foi aprovada.",
+    vazio: "Nenhum imóvel esperando o Marketing.",
+  },
+  operacoes: {
+    titulo: "Imóveis para aprovar", ancora: "#decisao", acao: "Abrir e decidir",
+    texto: "Tudo o que foi enviado para análise. Veja se o Jurídico já conferiu os documentos e se há fotos; depois aprove e publique.",
+    vazio: "Nenhum imóvel esperando aprovação.",
+  },
+  diretoria: {
+    titulo: "Imóveis para a Matriz aprovar", ancora: "#decisao", acao: "Abrir e decidir",
+    texto: "Tudo o que foi enviado para análise. Veja se o Jurídico já conferiu os documentos e se há fotos; depois aprove e publique.",
+    vazio: "Nenhum imóvel esperando aprovação.",
+  },
+};
+
+export default function MesaSetor({ setor, hoje, conversas, conversasErro, funis, agenda, tarefas, tarefasErro, imoveis = null, avisos = [], observacoes = [] }: {
   setor: Setor; hoje: string;
   conversas: ConversaMesa[]; conversasErro: boolean;
   funis: Funil[];
   agenda: { itens: CompromissoSetor[]; falhas: string[] };
   tarefas: TarefaMesa[]; tarefasErro: boolean;
+  imoveis?: ImovelEsperando[] | null; avisos?: AvisoMesa[]; observacoes?: ObservacaoMesa[];
 }) {
+  const fila = FILA_IMOVEIS[setor.id];
   const id: SetorId = setor.id;
   const diretoria = id === "diretoria";
   const listaConversas = conversas;
@@ -53,6 +82,39 @@ export default function MesaSetor({ setor, hoje, conversas, conversasErro, funis
             </Link>
           )}
         </>} />
+
+      {/* imóveis que esperam este setor: cada setor faz a sua parte e a Matriz aprova */}
+      {fila && imoveis && (
+        <section id="imoveis" className="cartao scroll-mt-24 space-y-4 border-l-4 border-l-ouro p-5">
+          <header className="flex flex-wrap items-center gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-ouro/15 text-ouro"><Building2 className="size-[18px]" /></span>
+            <div className="min-w-0 flex-1">
+              <h2 className="lp-display text-xl text-texto">{fila.titulo} <span className="tabular-nums text-ouro">({imoveis.length})</span></h2>
+              <p className="text-sm text-texto-2">{fila.texto}</p>
+            </div>
+          </header>
+          <Lista vazio={fila.vazio}>
+            {imoveis.slice(0, 12).map((i) => (
+              <li key={i.id}>
+                <Link href={`/admin/imoveis/${i.id}${fila.ancora}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-superficie-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-texto">{i.titulo}</span>
+                    <span className="block text-xs text-texto-2">{i.codigo} · {i.tipo === "rural" ? "Rural" : "Urbano"}</span>
+                  </span>
+                  <Marca ok={i.docsOk} texto={i.docsOk ? "Documento conferido" : i.temDoc ? "Documento a conferir" : "Sem documento"} />
+                  <Marca ok={i.fotos > 0} texto={`${i.fotos} foto${i.fotos === 1 ? "" : "s"}${i.videos ? ` · ${i.videos} vídeo${i.videos === 1 ? "" : "s"}` : ""}`} />
+                  <span className="inline-flex items-center gap-1 text-sm font-semibold text-verde">{fila.acao} <ArrowRight className="size-4" /></span>
+                </Link>
+              </li>
+            ))}
+          </Lista>
+          {imoveis.length > 12 && (
+            <Link href="/admin/imoveis?filtro=analise" className="inline-flex items-center gap-1 text-sm font-semibold text-verde hover:underline">
+              Ver todos os {imoveis.length} <ArrowRight className="size-4" />
+            </Link>
+          )}
+        </section>
+      )}
 
       {/* o caminho do trabalho, na ordem em que ele acontece */}
       <ol className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-label="Etapas do trabalho no setor">
@@ -170,10 +232,47 @@ export default function MesaSetor({ setor, hoje, conversas, conversasErro, funis
             </Lista>
           </>}
         </Bloco>
+
+        {/* 5. meus avisos e as observações dos setores */}
+        <Bloco id="avisos" numero={5} icone={Bell} titulo={diretoria ? "Avisos e observações de todos os setores" : "Avisos e observações do setor"}
+          acao={{ href: "/admin/notificacoes", rotulo: "Todos os avisos" }}>
+          <Lista vazio="Nenhum aviso novo.">
+            {avisos.map((a) => (
+              <li key={a.id}>
+                <Link href={a.link || "/admin/notificacoes"} className="flex items-start gap-3 px-4 py-2.5 hover:bg-superficie-2">
+                  <span className={`mt-1.5 size-2 shrink-0 rounded-full ${a.nivel === "critico" ? "bg-critico" : "bg-ouro"}`} aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-texto">{a.titulo}</span>
+                    {a.texto && <span className="block truncate text-sm text-texto-2">{a.texto}</span>}
+                  </span>
+                  <time className="shrink-0 text-xs text-texto-2" dateTime={a.created_at}>{quando(a.created_at)}</time>
+                </Link>
+              </li>
+            ))}
+          </Lista>
+          {observacoes.length > 0 && <>
+            <p className="pt-1 text-[11px] font-bold uppercase tracking-[0.22em] text-texto-2">Observações nos imóveis</p>
+            <Lista vazio="">
+              {observacoes.map((o) => (
+                <li key={o.id}>
+                  <Link href={o.property ? `/admin/imoveis/${o.property.id}#observacoes` : "#"} className="block px-4 py-2.5 hover:bg-superficie-2">
+                    <span className="block truncate text-sm text-texto">{o.texto}</span>
+                    <span className="block truncate text-xs text-texto-2">{o.property ? `${o.property.codigo} · ` : ""}{quando(o.created_at)}</span>
+                  </Link>
+                </li>
+              ))}
+            </Lista>
+          </>}
+        </Bloco>
       </div>
 
     </div>
   );
+}
+
+function Marca({ ok, texto }: { ok: boolean; texto: string }) {
+  const Icone = ok ? CircleCheck : CircleDashed;
+  return <span className={`inline-flex items-center gap-1 text-xs font-semibold ${ok ? "text-verde" : "text-texto-2"}`}><Icone className="size-3.5" /> {texto}</span>;
 }
 
 function Bloco({ id, numero, icone: Icone, titulo, acao, children }: {
