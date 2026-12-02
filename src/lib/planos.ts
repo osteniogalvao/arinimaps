@@ -89,7 +89,7 @@ export const COTAS: { id: string; nome: string; ajuda: string }[] = [
   { id: "consultas_area_dia", nome: "Consultas de área por dia", ajuda: "Consultas por conta no dia (horário de Brasília). Sem valor aqui, vale o padrão de Configurações > Segurança (100)." },
   { id: "downloads_arquivos_mes", nome: "Downloads de KML/KMZ por mês", ajuda: "Arquivos KML e KMZ baixados por conta no mês. Sem valor aqui, vale o padrão de Configurações > Segurança (300)." },
   { id: "aparelhos_simultaneos", nome: "Aparelhos ao mesmo tempo", ajuda: "Aparelhos conectados na mesma conta ao mesmo tempo. Sem valor aqui, vale o padrão de Configurações > Segurança (1)." },
-  { id: "imoveis_ativos", nome: "Imóveis ativos", ajuda: "Anúncios em análise ou publicados ao mesmo tempo." },
+  { id: "imoveis_ativos", nome: "Imóveis ativos", ajuda: "Anúncios sem exclusividade em análise ou publicados ao mesmo tempo. Imóvel com exclusividade da Arini não tem limite." },
   { id: "creditos_ari_mes", nome: "Créditos mensais da Ari", ajuda: "Franquia mensal da conta ou compartilhada pela organização." },
   { id: "mensagens_ia_mes", nome: "Mensagens ao assistente de IA por mês", ajuda: "Perguntas enviadas ao assistente por conta, no mês corrente." },
   { id: "armazenamento_mb", nome: "Espaço de arquivos em MB", ajuda: "Fotos, vídeos e documentos da conta e dos seus imóveis. Conta sem plano usa o padrão de Configurações." },

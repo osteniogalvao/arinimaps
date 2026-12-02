@@ -310,8 +310,11 @@ export async function POST(request: Request) {
     parent_property_id = pai.id;
   }
 
+  // Áudio do Carlos (02/12/2026): com exclusividade da Arini o proprietário
+  // não tem limite de imóveis; o limite do plano só vale sem exclusividade.
   const verificacao = await conferirRecurso(request, user, "anunciar", {
-    acesso: conta.acesso, cota: "imoveis_ativos", quantidade: 1 + unidades.length,
+    acesso: conta.acesso, quantidade: 1 + unidades.length,
+    cota: condicao === "exclusividade" ? undefined : "imoveis_ativos",
   });
   if (verificacao.negacao) return respostaNegacao(verificacao.negacao);
 

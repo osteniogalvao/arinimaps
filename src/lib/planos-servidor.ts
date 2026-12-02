@@ -76,7 +76,7 @@ export async function consultasAreaNoMes(userId: string): Promise<number> {
   return count ?? 0;
 }
 
-/** Imóveis da conta em análise ou publicados (cota `imoveis_ativos`). */
+/** Imóveis da conta em análise ou publicados SEM exclusividade (cota `imoveis_ativos`). */
 export async function imoveisAtivosDe(userId: string, role: string): Promise<number> {
   const admin = supabaseAdmin();
   const [owner, partner] = await Promise.all([
@@ -91,6 +91,7 @@ export async function imoveisAtivosDe(userId: string, role: string): Promise<num
   if (!filtros.length) return 0;
   const { count, error } = await admin.from("properties").select("id", { count: "exact", head: true })
     .in("status", ["pendente", "em_analise", "correcao", "aprovado", "publicado", "em_negociacao"])
+    .eq("exclusividade", false) // com exclusividade não conta no limite (Carlos, 02/12/2026)
     .or(filtros.join(","));
   if (error || count === null) throw new Error("Não foi possível consultar a cota de imóveis.");
   return count;
