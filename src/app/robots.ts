@@ -5,7 +5,7 @@ export default function robots(): MetadataRoute.Robots {
   const base = urlDoSite();
   return {
     rules: [
-      { userAgent: "*", allow: "/", disallow: ["/admin", "/painel", "/api"] },
+      { userAgent: "*", allow: "/", disallow: ["/admin", "/crm2", "/painel", "/api"] },
     ],
     sitemap: `${base}/sitemap.xml`,
   };
