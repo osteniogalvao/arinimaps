@@ -62,6 +62,7 @@ const EXCECOES_AUTH = {
   "/api/interno/avisos-territoriais": "worker autenticado por x-saude-token, comparação em tempo constante e rejeição quando ausente",
   "/api/interno/avisos-imoveis": "worker autenticado por x-saude-token, comparação em tempo constante e rejeição quando ausente",
   "/api/interno/publicar": "chamada só pelo worker, com o SAUDE_TOKEN no cabeçalho x-saude-token",
+  "/api/integracao/negocios/imoveis": "CRM da Arini Negócios (servidor a servidor): x-integracao-token = INTEGRACAO_NEGOCIOS_TOKEN, mínimo 24 caracteres, comparação em tempo constante, limite por IP nas negadas; fotos só de *.supabase.co/*.r2.dev",
   "/api/interno/campanhas": "worker das campanhas autenticado por x-saude-token, segredo não vazio e comparação em tempo constante; o .or usa só a data do servidor",
   "/api/webhooks/whatsapp": "webhook da Meta: GET confere WHATSAPP_VERIFY_TOKEN, POST confere a assinatura HMAC (WHATSAPP_APP_SECRET)",
   "/api/webhooks/whatsapp/evolution": "webhook da Evolution: POST confere EVOLUTION_WEBHOOK_TOKEN (query ou cabeçalho, comparação em tempo constante)",
