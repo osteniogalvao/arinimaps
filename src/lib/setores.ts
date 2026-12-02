@@ -47,13 +47,14 @@ export const SETORES: Setor[] = [
   },
   {
     id: "comercial", nome: "Comercial", icone: "⇉", href: "/admin/comercial",
-    principais: ["/admin/funil", "/admin/leads", "/admin/consulta-imoveis", "/admin/agenda", "/admin/clientes"],
+    principais: ["/admin/funil", "/admin/leads", "/admin/cadastros-parados", "/admin/consulta-imoveis", "/admin/agenda", "/admin/clientes"],
     descricao: "Leads, funil de negociação, visitas, propostas e parceiros.",
     itens: [
       { href: "/admin/comercial", rotulo: "Indicadores", icone: "◫" },
       { href: "/admin/funil", rotulo: "Funil comercial", icone: "⇉" },
       { href: "/admin/empreendimentos", rotulo: "Espelho de vendas", icone: "▦" },
       { href: "/admin/leads", rotulo: "Leads", icone: "◎" },
+      { href: "/admin/cadastros-parados", rotulo: "Cadastros parados", icone: "◌" },
       { href: "/admin/consulta-imoveis", rotulo: "Consulta de imóveis", icone: "⌕" },
       { href: "/admin/agenda", rotulo: "Agenda comercial", icone: "◷" },
       { href: "/admin/clientes", rotulo: "Carteira de clientes", icone: "☺" },
