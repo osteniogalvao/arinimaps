@@ -7,7 +7,8 @@ import { ipDoPedido, respostaLimite } from "@/lib/seguranca/limite";
 
 /**
  * GET /api/sentinel/tile/{data}/{cor|ndvi}/{z}/{x}/{y}.png — um tile da cena
- * Sentinel-2 do dia, pelo Sentinel Hub do Copernicus (conta da Arini).
+ * Sentinel-2 do dia, pelo Sentinel Hub do Copernicus (conta da Arini) ou,
+ * sem a conta, pelo Planetary Computer (src/lib/sentinel/planetary.ts).
  *
  * A cena de um dia não muda: o tile fica em memória e no navegador por uma
  * semana. Só do zoom 10 ao 16 (10 m por pixel; de longe, cada tile cobriria
@@ -46,7 +47,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/sentinel/til
   let png = memoria.get(chave);
   if (!png) {
     try {
-      png = await imagemCena({ bbox3857: bbox3857(z, x, y), data, tipo: tipo as TipoImagem });
+      png = await imagemCena({ bbox3857: bbox3857(z, x, y), data, tipo: tipo as TipoImagem, tile: { z, x, y } });
     } catch (e) {
       console.error(`tile Sentinel ${chave}:`, e instanceof Error ? e.message : e);
       return NextResponse.json({ error: "O Copernicus não respondeu agora." }, { status: 502 });
@@ -54,5 +55,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/sentinel/til
     if (memoria.size >= MEMORIA_MAX) memoria.delete(memoria.keys().next().value!);
     memoria.set(chave, png);
   }
+  // sem passagem do satélite neste tile no dia
+  if (!png.length) return new NextResponse(null, { status: 204, headers: { "Cache-Control": CACHE } });
   return new NextResponse(new Uint8Array(png), { headers: { "Content-Type": "image/png", "Cache-Control": CACHE } });
 }
