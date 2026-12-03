@@ -53,6 +53,7 @@ export default async function JuridicoCrm2({ searchParams }: { searchParams: Pro
       {/* Setor 02 Jurídico (documentos do Carlos, 02/12/2026): as mesmas telas da versão 1 */}
       <nav className="flex flex-wrap gap-2">
         {[["/crm2/juridico/entrada", "A conferir"], ["/crm2/juridico/contratos", "Contratos (quadro por etapa)"], ["/crm2/juridico/pastas", "Documentos (pastas)"],
+          ["/crm2/juridico/editor", "Editor de documentos"], ["/crm2/juridico/assinaturas", "Assinaturas"], ["/crm2/juridico/modelos", "Modelos e cláusulas"],
           ["/crm2/juridico/prazos", "Prazos e vencimentos"], ["/crm2/juridico/lgpd", "LGPD"]].map(([href, rotulo]) => (
           <Link key={href} href={href} className="rounded-full border border-arini/30 px-4 py-1.5 text-sm text-arini hover:bg-arini/10">{rotulo}</Link>
         ))}

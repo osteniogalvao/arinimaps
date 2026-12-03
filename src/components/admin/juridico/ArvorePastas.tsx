@@ -1,13 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, FileText, Folder, FolderPlus, Search, Trash2, Upload } from "lucide-react";
 import { DOC_STATUS, MODOS, MODO_LABEL, type ModoId } from "@/lib/juridico-setor";
-import { chamar } from "./api";
+import { chamar, rotaPainel } from "./api";
 
 export type Pasta = { id: string; parent_id: string | null; nome: string; cor: string | null; apagado_em: string | null };
-export type Arquivo = { id: string; pasta_id: string | null; nome: string; url: string; modo: ModoId; status: string; tamanho: number | null; criado: string; por: string | null; apagado_em: string | null };
+export type Arquivo = { id: string; pasta_id: string | null; nome: string; url: string; modo: ModoId; status: string; tamanho: number | null; criado: string; por: string | null; apagado_em: string | null; lido?: boolean };
 
 const COR: Record<string, string> = { verde: "text-verde", ouro: "text-ouro", azul: "text-sky-500", vermelho: "text-critico", cinza: "text-texto-2" };
 const kb = (n: number | null) => (n ? (n > 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`) : "");
@@ -28,6 +28,33 @@ export default function ArvorePastas({ pastas, arquivos, podeEditar }: { pastas:
   const [ocupado, setOcupado] = useState(false);
   const [arrasto, setArrasto] = useState<{ tipo: "pasta" | "arquivo"; id: string } | null>(null);
   const [modoEnvio, setModoEnvio] = useState<ModoId>("leitura");
+  // busca no texto dos arquivos (OCR, migration 0189)
+  const [noTexto, setNoTexto] = useState<Set<string>>(new Set());
+  const [lendo, setLendo] = useState<string | null>(null);
+  useEffect(() => {
+    const q = busca.trim();
+    if (q.length < 3) { setNoTexto(new Set()); return; }
+    const t = setTimeout(async () => {
+      const r = await fetch(`/api/admin/juridico/arquivos/busca?q=${encodeURIComponent(q)}`).catch(() => null);
+      const j = r?.ok ? await r.json().catch(() => null) : null;
+      setNoTexto(new Set((j?.ids ?? []) as string[]));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [busca]);
+  async function lerTexto(id: string) {
+    setLendo(id); setErro("");
+    const r = await fetch(`/api/admin/juridico/arquivos/${id}/ocr`, { method: "POST" });
+    const j = await r.json().catch(() => ({}));
+    setLendo(null);
+    if (!r.ok) setErro(j.error ?? "Não foi possível ler o texto."); else router.refresh();
+  }
+  async function abrirNoEditor(id: string) {
+    setLendo(id); setErro("");
+    const r = await fetch("/api/admin/juridico/documentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arquivo_id: id }) });
+    const j = await r.json().catch(() => ({}));
+    setLendo(null);
+    if (!r.ok) setErro(j.error ?? "Não foi possível abrir no editor."); else router.push(rotaPainel(`/admin/juridico/editor/${j.id}`));
+  }
 
   const filhos = useMemo(() => {
     const m = new Map<string | null, Pasta[]>();
@@ -61,7 +88,7 @@ export default function ArvorePastas({ pastas, arquivos, podeEditar }: { pastas:
   const termo = busca.trim().toLowerCase();
   const doAtual = lixeira
     ? arquivos.filter((a) => a.apagado_em)
-    : termo ? arquivos.filter((a) => !a.apagado_em && a.nome.toLowerCase().includes(termo))
+    : termo ? arquivos.filter((a) => !a.apagado_em && (a.nome.toLowerCase().includes(termo) || noTexto.has(a.id)))
     : arquivos.filter((a) => !a.apagado_em && a.pasta_id === atual);
   const pastasBusca = termo ? vivas.filter((p) => p.nome.toLowerCase().includes(termo)) : [];
 
@@ -94,7 +121,7 @@ export default function ArvorePastas({ pastas, arquivos, podeEditar }: { pastas:
       <aside className="cartao h-fit space-y-2 p-3">
         <div className="flex items-center gap-2 rounded-lg border border-linha px-2">
           <Search className="size-4 text-texto-2" />
-          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pastas e arquivos" className="w-full bg-transparent py-1.5 text-sm outline-none" />
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pastas, arquivos e texto" className="w-full bg-transparent py-1.5 text-sm outline-none" />
         </div>
         {podeEditar && <button type="button" onClick={() => novaPasta(null)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-semibold text-verde hover:bg-verde/10"><FolderPlus className="size-4" /> Nova pasta</button>}
         <ul onDragOver={(e) => { if (arrasto?.tipo === "pasta") e.preventDefault(); }}>{(filhos.get(null) ?? []).map((p) => <No key={p.id} p={p} nivel={0} />)}</ul>
@@ -184,6 +211,13 @@ export default function ArvorePastas({ pastas, arquivos, podeEditar }: { pastas:
                     onChange={(e) => rodar(chamar("/api/admin/juridico/arquivos", "PATCH", { id: a.id, status: e.target.value }))}>
                     {DOC_STATUS.map(([v, r]) => <option key={v} value={v}>{r}</option>)}
                   </select>
+                  {noTexto.has(a.id) && !a.nome.toLowerCase().includes(termo) && <span className="rounded-full bg-verde/10 px-2 py-0.5 text-[11px] text-verde">achado no texto</span>}
+                  {podeEditar && (
+                    <span className="flex gap-2 text-xs font-semibold">
+                      {!a.lido && <button type="button" disabled={!!lendo} className="text-texto-2 hover:text-texto disabled:opacity-50" title="Lê o texto (inclusive de PDF escaneado e foto) para a busca por conteúdo" onClick={() => void lerTexto(a.id)}>{lendo === a.id ? "Lendo…" : "Ler texto"}</button>}
+                      <button type="button" disabled={!!lendo} className="text-verde hover:underline disabled:opacity-50" title="Cria uma cópia de trabalho no editor; o original fica intacto" onClick={() => void abrirNoEditor(a.id)}>Abrir no editor</button>
+                    </span>
+                  )}
                   {podeEditar && <button type="button" aria-label="Mandar para a lixeira" className="text-texto-2 hover:text-critico" onClick={() => rodar(chamar(`/api/admin/juridico/arquivos?id=${a.id}`, "DELETE"))}><Trash2 className="size-4" /></button>}
                 </>
               )}
