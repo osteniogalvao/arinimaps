@@ -13,7 +13,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function lerPeloToken(token: string) {
   if (!UUID.test(token)) return null;
   const admin = supabaseAdmin();
-  const { data: s } = await admin.from("juridico_signatarios").select("*").eq("token", token).maybeSingle();
+  const { data: s } = await admin.from("juridico_signatarios").select("id, assinatura_id, nome, cpf, status").eq("token", token).maybeSingle();
   if (!s) return null;
   const { data: env } = await admin.from("juridico_assinaturas").select("id, titulo, status, pdf_path, pdf_hash, final_path, prazo, criado_por, documento_id").eq("id", s.assinatura_id).maybeSingle();
   return env ? { s, env } : null;
