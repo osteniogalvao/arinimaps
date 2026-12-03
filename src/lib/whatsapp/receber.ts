@@ -1,7 +1,9 @@
 import "server-only";
+import { after } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
-import { telefoneWhatsapp } from "@/lib/meta";
+import { provedorWhatsapp, telefoneWhatsapp } from "@/lib/meta";
+import { guardarMidiaRecebida, TIPOS_MIDIA } from "@/lib/whatsapp/midia";
 import { confirmarMensagemWhatsapp, dataWhatsapp } from "@/lib/confirmacao-whatsapp";
 import { receberOptIn } from "@/lib/retomada-cadastro";
 import { pararCampanhas } from "@/lib/atendimento-campanhas-servidor";
@@ -86,6 +88,11 @@ export async function processarValorWhatsapp(v: ValorWhatsapp, canal: CanalWhats
     }).select("id").single();
     if (error && error.code !== "23505") return false;
     if (error?.code === "23505" || !gravada) continue; // o provedor reenviou
+    // mídia do cliente: cópia própria logo que chega, sem segurar a resposta do webhook
+    if (TIPOS_MIDIA.includes(m.type) && provedorWhatsapp() === "evolution") {
+      const mensagemId = gravada.id;
+      after(() => guardarMidiaRecebida(mensagemId, m.id, canal.principal ? undefined : canal.id).then(() => undefined));
+    }
     const nome = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name ?? m.from;
     // Atendimento por setores (0156): conversa do telefone, menu automático e fila do setor.
     // Sem a migration, segue o caminho antigo (tarefa do Comercial).
