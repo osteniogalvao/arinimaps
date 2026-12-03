@@ -3,6 +3,48 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { ator, temSetor } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { notificar } from "@/lib/notificacoes";
+import { conferirArquivo } from "@/lib/seguranca/arquivos";
+
+/**
+ * Atestado médico (documento da Diretoria corrigido pelo Carlos, 02/12/2026):
+ * o funcionário informa o período e sobe o atestado em PDF ou foto. A Diretoria
+ * e o gestor do setor da pessoa veem a ausência e podem abrir o documento.
+ */
+async function pedirAtestado(a: NonNullable<Awaited<ReturnType<typeof ator>>>, form: FormData) {
+  const data = String(form.get("data") ?? "");
+  const fim = String(form.get("data_fim") ?? "") || data;
+  const motivo = String(form.get("motivo") ?? "").trim().slice(0, 1000) || "Atestado médico";
+  const arquivo = form.get("arquivo");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !/^\d{4}-\d{2}-\d{2}$/.test(fim)) return NextResponse.json({ error: "Informe o período do atestado." }, { status: 400 });
+  if (fim < data) return NextResponse.json({ error: "O último dia vem depois do primeiro." }, { status: 400 });
+  if (!(arquivo instanceof File)) return NextResponse.json({ error: "Anexe o atestado (PDF ou foto)." }, { status: 400 });
+  const conf = await conferirArquivo(arquivo, ["pdf", "jpg", "png", "webp", "heic"], 15 * 1024 * 1024);
+  if (!conf.ok) return NextResponse.json({ error: conf.erro }, { status: 400 });
+  const admin = supabaseAdmin();
+  const path = `atestados/${a.userId}/${crypto.randomUUID()}.${conf.arquivo.ext}`;
+  const up = await admin.storage.from("docs").upload(path, conf.arquivo.bytes, { contentType: conf.arquivo.contentType });
+  if (up.error) return NextResponse.json({ error: "Não foi possível guardar o arquivo." }, { status: 500 });
+  const linha = { user_id: a.userId, tipo: "atestado", data, data_fim: fim, motivo, anexo_path: path, anexo_nome: arquivo.name.slice(0, 200) };
+  const { data: novo, error } = await admin.from("ponto_ajustes").insert(linha).select("id").single();
+  if (error) return NextResponse.json({ error: "Não foi possível registrar o atestado. A migration 0188 já foi rodada?" }, { status: 400 });
+  await logAudit({ user_id: a.userId, acao: "ponto_atestado_enviado", entidade: "ponto_ajustes", entidade_id: novo.id, dados_depois: { data, data_fim: fim } });
+  // Diretoria e gestores de algum setor da pessoa
+  const [{ data: eu }, { data: equipe }] = await Promise.all([
+    admin.from("profiles").select("nome, setores").eq("user_id", a.userId).maybeSingle(),
+    admin.from("profiles").select("user_id, role, setores, setores_gestor").in("role", ["admin_central", "analista_arini"]).eq("ativo", true),
+  ]);
+  const meus = (eu?.setores ?? []) as string[];
+  const periodo = data === fim ? new Date(`${data}T12:00:00`).toLocaleDateString("pt-BR")
+    : `${new Date(`${data}T12:00:00`).toLocaleDateString("pt-BR")} a ${new Date(`${fim}T12:00:00`).toLocaleDateString("pt-BR")}`;
+  for (const p of equipe ?? []) {
+    if (p.user_id === a.userId) continue;
+    const gestor = ((p.setores_gestor ?? []) as string[]).some((s) => meus.includes(s));
+    const diretoria = p.role === "admin_central" || ((p.setores ?? []) as string[]).includes("diretoria");
+    if (gestor || diretoria)
+      await notificar(p.user_id, "info", `Atestado de ${eu?.nome ?? "alguém da equipe"}`, periodo, diretoria ? "/admin/ponto/equipe" : "/admin/ponto/ausencias", `ponto_ajuste:${novo.id}`);
+  }
+  return NextResponse.json({ ok: true });
+}
 
 /**
  * Ajustes de ponto: o colaborador pede (incluir marcação esquecida,
@@ -12,6 +54,7 @@ import { notificar } from "@/lib/notificacoes";
 export async function POST(request: Request) {
   const a = await ator();
   if (!a?.ehArini) return NextResponse.json({ error: "Restrito à equipe." }, { status: 403 });
+  if ((request.headers.get("content-type") ?? "").includes("multipart/form-data")) return pedirAtestado(a, await request.formData());
   const b = await request.json().catch(() => ({}));
   const tipo = String(b.tipo ?? "");
   const motivo = String(b.motivo ?? "").trim().slice(0, 1000);

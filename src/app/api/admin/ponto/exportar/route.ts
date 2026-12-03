@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { ator, temSetor } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { textoCsv } from "@/lib/seguranca/csv";
-import { JORNADA_PADRAO, horaSP, minutosEmHoras, montarEspelho, type Jornada, type Marcacao } from "@/lib/ponto";
+import { JORNADA_PADRAO, diasAbonados, horaSP, minutosEmHoras, montarEspelho, type Jornada, type Marcacao } from "@/lib/ponto";
 
 /**
  * Espelho de ponto do mês em CSV (?mes=AAAA-MM&user=<id>) e, com
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     admin.from("ponto_jornadas").select("*").eq("user_id", alvo).maybeSingle(),
     admin.from("ponto_marcacoes").select("id, nsr, marcado_em, origem, hash").eq("user_id", alvo)
       .gte("marcado_em", inicio.toISOString()).lt("marcado_em", fim.toISOString()).order("marcado_em"),
-    admin.from("ponto_ajustes").select("tipo, marcacao_id, data").eq("user_id", alvo).eq("status", "aprovado"),
+    admin.from("ponto_ajustes").select("*").eq("user_id", alvo).eq("status", "aprovado"),
   ]);
   let linhas: string[];
   if (u.searchParams.get("formato") === "marcacoes") {
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
       [m.nsr, new Date(m.marcado_em).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }), horaSP(m.marcado_em), m.origem, m.hash].join(";"))];
   } else {
     const desc = new Set((ajustes ?? []).filter((x) => x.tipo === "desconsiderar").map((x) => String(x.marcacao_id)));
-    const abonos = new Set((ajustes ?? []).filter((x) => x.tipo === "abono").map((x) => String(x.data)));
+    const abonos = diasAbonados(ajustes ?? []);
     const dias = montarEspelho(mes, (marcacoes ?? []) as Marcacao[], (jornada as Jornada | null) ?? JORNADA_PADRAO, desc, abonos).reverse();
     linhas = [`Espelho de ponto;${textoCsv(perfil?.nome)};${mes}`, "Dia;Marcações;Trabalhado;Previsto;Saldo;Observação"];
     for (const d of dias) {

@@ -118,6 +118,39 @@ export async function resolverArquivo(a: Ator, path: string): Promise<ArquivoRes
       nome: nomeDoPath(path), documentoId: c.id, opportunityId: c.opportunity_id };
   }
 
+  // Jurídico (migration 0188): arquivos das pastas e documentos entregues por contrato
+  if (prefixo === "juridico" && (chave === "pastas" || chave === "contratos")) {
+    if (chave === "pastas") {
+      const { data: arq, error } = await admin.from("juridico_arquivos").select("id, nome, property_id").eq("storage_path", path).maybeSingle();
+      if (error || !arq) return null;
+      const permitido = temSetor(a, "juridico", "diretoria");
+      return { ...base, categoria: "documento", permitido, motivo: permitido ? null : "arquivo do Jurídico",
+        nome: arq.nome ?? nomeDoPath(path), documentoId: arq.id, propertyId: arq.property_id ?? null };
+    }
+    const { data: d, error } = await admin.from("contratos_documentos").select("id, arquivo_nome").eq("arquivo_path", path).maybeSingle();
+    if (error || !d) return null;
+    const permitido = temSetor(a, "juridico", "diretoria", "comercial");
+    return { ...base, categoria: "contrato", permitido, motivo: permitido ? null : "documento de contrato",
+      nome: d.arquivo_nome ?? nomeDoPath(path), documentoId: d.id };
+  }
+
+  // Atestado médico (migration 0188): a própria pessoa, a Diretoria e o gestor de um setor dela
+  if (prefixo === "atestados" && UUID.test(chave ?? "")) {
+    const { data: aj, error } = await admin.from("ponto_ajustes").select("id, user_id, anexo_nome").eq("anexo_path", path).maybeSingle();
+    if (error || !aj || aj.user_id !== chave) return null;
+    let permitido = aj.user_id === a.userId || temSetor(a, "diretoria");
+    if (!permitido && a.ehArini) {
+      const [{ data: eu }, { data: dono }] = await Promise.all([
+        admin.from("profiles").select("setores_gestor").eq("user_id", a.userId).maybeSingle(),
+        admin.from("profiles").select("setores").eq("user_id", aj.user_id).maybeSingle(),
+      ]);
+      const gere = (eu?.setores_gestor ?? []) as string[];
+      permitido = ((dono?.setores ?? []) as string[]).some((s) => gere.includes(s));
+    }
+    return { ...base, categoria: "documento", permitido, motivo: permitido ? null : "atestado de outra pessoa",
+      nome: aj.anexo_nome ?? nomeDoPath(path), documentoId: aj.id };
+  }
+
   if (prefixo === "cartografia" && /^CART-\d+$/.test(chave ?? "")) {
     const { data: s } = await admin.from("cartographic_requests")
       .select("id, user_id, property_id, arquivos").eq("protocolo", chave).maybeSingle();

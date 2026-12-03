@@ -205,6 +205,8 @@ async function rodarCentral() {
   const atendimento = await passoCentral("atendimento", "select fn_atendimento_regras() as total", "fn_atendimento_regras");
   // aluguéis (0157): parcela do mês, atraso, repasse e contrato vencendo
   const alugueis = await passoCentral("aluguéis", "select fn_alugueis_rotina() as total", "fn_alugueis_rotina");
+  // Jurídico (0188): aviso de exclusividade vencendo no sino
+  await passoCentral("jurídico", "select fn_juridico_rotina() as total", "fn_juridico_rotina");
   // Pendências com causa verificável (0166): cria/resolve tarefas, sem decisões externas.
   await passoCentral("pendências", "select fn_matriz_pendencias_origem()", "fn_matriz_pendencias_origem");
   // Regras configuradas pela Diretoria (0168) e lembretes de reunião da agenda (0169).
