@@ -119,6 +119,16 @@ export async function resolverArquivo(a: Ator, path: string): Promise<ArquivoRes
   }
 
   // Jurídico (migration 0188): arquivos das pastas e documentos entregues por contrato
+  // Assinatura eletrônica (migration 0189): PDF enviado e PDF assinado com o registro
+  if (prefixo === "juridico" && chave === "assinaturas") {
+    const { data: env, error } = await admin.from("juridico_assinaturas").select("id, titulo, contrato_id, pdf_path, final_path")
+      .or(`pdf_path.eq.${path},final_path.eq.${path}`).maybeSingle();
+    if (error || !env) return null;
+    const permitido = temSetor(a, "juridico", "diretoria", "comercial");
+    return { ...base, categoria: "contrato", permitido, motivo: permitido ? null : "documento de contrato",
+      nome: `${env.titulo}${env.final_path === path ? " (assinado)" : ""}.pdf`, documentoId: env.id };
+  }
+
   if (prefixo === "juridico" && (chave === "pastas" || chave === "contratos")) {
     if (chave === "pastas") {
       const { data: arq, error } = await admin.from("juridico_arquivos").select("id, nome, property_id").eq("storage_path", path).maybeSingle();

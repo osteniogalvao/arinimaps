@@ -15,6 +15,7 @@ import { formatBRL } from "@/lib/format";
 import FichaContrato from "@/components/admin/juridico/FichaContrato";
 import DocumentosContrato from "@/components/admin/juridico/DocumentosContrato";
 import AvisoMigration from "@/components/admin/juridico/AvisoMigration";
+import { STATUS_DOC_LABEL } from "@/lib/juridico-editor";
 
 export const metadata = { title: "Contrato" };
 
@@ -29,11 +30,13 @@ export default async function ContratoJuridico({ params }: PageProps<"/admin/jur
     .select("*, property:properties(id, codigo, titulo)").eq("id", id).maybeSingle();
   if (error?.code === "42703") return <AvisoMigration />;
   if (!c) notFound();
-  const [{ data: docs }, { data: hist }, { data: equipe }, padrao] = await Promise.all([
+  const [{ data: docs }, { data: hist }, { data: equipe }, padrao, { data: redigidos }] = await Promise.all([
     admin.from("contratos_documentos").select("*").eq("contrato_id", id).order("ordem").order("created_at"),
     admin.from("contratos_historico").select("*").eq("contrato_id", id).order("em", { ascending: false }).limit(100),
     admin.from("profiles").select("user_id, nome").in("role", ["admin_central", "analista_arini"]),
     avisoPadrao(),
+    // 0189: documentos do editor ligados a este contrato (sem a migration, lista vazia)
+    admin.from("juridico_documentos").select("id, codigo, titulo, status, updated_at").eq("contrato_id", id).is("apagado_em", null).order("updated_at", { ascending: false }),
   ]);
   const nome = new Map((equipe ?? []).map((p) => [p.user_id, (p.nome as string | null) ?? "—"]));
   const tipo = c.tipo as CategoriaId;
@@ -68,6 +71,19 @@ export default async function ContratoJuridico({ params }: PageProps<"/admin/jur
 
       <FichaContrato id={id} etapa={c.etapa} temItbi={COM_ITBI.includes(tipo)} itbi={c.itbi_status} situacao={c.situacao} advogados={c.advogados}
         avisoDias={c.aviso_dias} avisoPadrao={padrao} exclusividade={tipo === "exclusividade"} validade={c.validade} podeEditar={juridico} />
+
+      <Secao titulo="Contrato redigido e assinatura" acao={juridico ? <Link href={`/admin/juridico/editor?contrato=${id}`} className="text-sm font-semibold text-verde hover:underline">Redigir no editor</Link> : undefined}>
+        <div className={LISTA}>
+          {(redigidos ?? []).map((r) => (
+            <Link key={r.id} href={`/admin/juridico/editor/${r.id}`} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm hover:bg-superficie-2/70">
+              <span className="font-mono text-xs text-texto-2">{r.codigo}</span>
+              <span className="min-w-0 flex-1 font-medium text-texto">{r.titulo}</span>
+              <Etiqueta tom={r.status === "assinado" ? "verde" : r.status === "enviado_assinatura" ? "alerta" : "neutro"}>{STATUS_DOC_LABEL[r.status] ?? r.status}</Etiqueta>
+            </Link>
+          ))}
+          {!redigidos?.length && <p className={LISTA_VAZIA}>Nenhum documento redigido no editor. Use “Redigir no editor” para começar de um modelo, com os dados deste contrato já preenchidos.</p>}
+        </div>
+      </Secao>
 
       <Secao titulo="Documentos do contrato">
         <DocumentosContrato contratoId={id} podeEditar={juridico} itens={(docs ?? []).map((x) => ({

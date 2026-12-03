@@ -22,6 +22,9 @@ const LIVRES = [
   "/api/interno/avisos-imoveis",
   "/api/interno/avisos-territoriais",
   "/api/interno/assinaturas",
+  "/api/interno/juridico-assinaturas", // worker; confere o SAUDE_TOKEN
+  "/assinar", // signatário de fora assina pelo link pessoal
+  "/api/assinar",
   "/api/interno/publicar", // worker; confere o SAUDE_TOKEN
   "/api/integracao/negocios", // CRM da Arini Negócios; confere o INTEGRACAO_NEGOCIOS_TOKEN
   "/api/feeds/portais", // portais imobiliários lendo o feed XML

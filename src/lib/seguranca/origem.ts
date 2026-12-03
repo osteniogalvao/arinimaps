@@ -26,6 +26,7 @@ const ISENTAS = [
   "/api/interno/avisos-imoveis",
   "/api/interno/avisos-territoriais",
   "/api/interno/assinaturas",
+  "/api/interno/juridico-assinaturas", // lembretes da assinatura eletrônica
   "/api/interno/publicar", // worker, com SAUDE_TOKEN
   "/api/integracao/negocios", // CRM da Arini Negócios, com INTEGRACAO_NEGOCIOS_TOKEN
 ];
