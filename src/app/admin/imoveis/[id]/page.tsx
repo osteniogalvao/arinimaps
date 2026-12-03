@@ -12,6 +12,8 @@ import MiniMapa from "@/components/map/MiniMapa";
 import DecisaoBotoes from "./DecisaoBotoes";
 import MarcarVendido from "./MarcarVendido";
 import PontoViraLote from "./PontoViraLote";
+import EditarDivisa from "./EditarDivisa";
+import EditarDiretoria from "./EditarDiretoria";
 import PainelFluxoImovel from "@/components/fluxo-imovel/PainelFluxoImovel";
 import RevisaoBotoes from "./RevisaoBotoes";
 import MatriculaAdmin from "./MatriculaAdmin";
@@ -76,8 +78,10 @@ export default async function AnaliseImovel
   // do Comercial (oportunidades), da Cartografia e das tarefas. Antes só Operações entrava e os
   // outros setores voltavam para a Matriz. A decisão (aprovar, corrigir, recusar) continua só de
   // Operações, aqui e na API /api/admin/decisao. Auditoria de 26/11/2026.
-  const eu = await exigirSetor("operacoes", "juridico", "comercial", "marketing", "marketing_trafego", "cartografia", "suporte");
+  const eu = await exigirSetor("diretoria", "operacoes", "juridico", "comercial", "marketing", "marketing_trafego", "cartografia", "suporte");
   const decide = eu.setores.includes("operacoes");
+  const diretoria = eu.role === "admin_central" || eu.setores.includes("diretoria");
+  const mexeDivisa = diretoria || decide || eu.setores.includes("cartografia");
   const { id } = await params;
   const admin = supabaseAdmin();
 
@@ -113,6 +117,7 @@ export default async function AnaliseImovel
     admin.from("property_revisions").select("id, versao, dados, dados_anteriores, created_at, created_by")
       .eq("property_id", id).eq("status", "pendente").maybeSingle(),
   ]);
+  const ehPonto = (geoJson as GeoJSON.Geometry | null)?.type === "Point";
   const camposRevisao = revisao ? Object.keys((revisao.dados ?? {}) as Record<string, unknown>) : [];
   const { data: autorRevisao } = revisao?.created_by
     ? await admin.from("profiles").select("nome").eq("user_id", revisao.created_by).maybeSingle()
@@ -334,6 +339,27 @@ export default async function AnaliseImovel
           status={p.status}
           className="h-80 md:h-96 w-full rounded-[1.25rem] overflow-hidden border border-linha"
         />
+      )}
+
+      {/* áudio do Carlos (03/12/2026 08h12): trocar a divisa/localização em qualquer fase, inclusive publicado */}
+      {mexeDivisa && !["vendido", "historico"].includes(p.status) && (
+        <Bloco titulo="Divisa e localização"
+          subtitulo={ehPonto
+            ? "Este anúncio aparece no mapa só como um ponto. Selecione a área do CAR ou o lote, ou desenhe o perímetro."
+            : "Troque o perímetro ou a localização. Vale na hora no site, inclusive com o anúncio publicado; a divisa anterior fica no histórico."}>
+          <EditarDivisa propertyId={p.id} atual={(geoJson as GeoJSON.Geometry | null) ?? null} ehPonto={ehPonto} />
+        </Bloco>
+      )}
+
+      {/* áudio do Carlos (03/12/2026 08h12): Diretoria edita o anúncio publicado ou manda para o setor responsável */}
+      {!["historico"].includes(p.status) && (
+        <Bloco titulo="Editar o anúncio"
+          subtitulo={diretoria ? "A Diretoria edita direto, em qualquer fase. Ou mande a correção para o setor responsável." : "Mande a correção para o setor responsável."}>
+          <EditarDiretoria propertyId={p.id} codigo={p.codigo} unidadeArea={p.tipo === "rural" ? "ha" : "m²"} diretoria={diretoria}
+            dados={{ titulo: p.titulo, descricao: p.descricao ?? "", valor: p.valor == null ? null : Number(p.valor), area_declarada: p.area_declarada == null ? null : Number(p.area_declarada),
+              condicoes_venda: p.condicoes_venda ?? null, aceita_permuta: !!p.aceita_permuta, aceita_financiamento: !!p.aceita_financiamento }}
+            setores={SETORES.filter((x) => x.id !== "diretoria").map((x) => ({ id: x.id, nome: x.nome }))} meusSetores={eu.setores} />
+        </Bloco>
       )}
 
       {/* áudio do Carlos (28/11/2026 09h17): anúncio urbano salvo como ponto vira o lote inteiro */}

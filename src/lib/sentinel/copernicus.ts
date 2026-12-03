@@ -19,6 +19,8 @@ import "server-only";
  * diante é CC BY-NC-SA.
  */
 
+import { ndviPlanetary, tilePlanetary } from "./planetary";
+
 const STAC = "https://stac.dataspace.copernicus.eu/v1/search";
 const SH = "https://sh.dataspace.copernicus.eu";
 const TOKEN = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token";
@@ -29,8 +31,15 @@ export type Bbox4 = [number, number, number, number];
 export type Cena = { id: string; data: string; nuvem: number; satelite: string; quadricula: string };
 export type TipoImagem = "cor" | "ndvi";
 
-/** A conta do Copernicus está configurada? Sem ela, só a busca de cenas funciona. */
-export const processamentoLigado = () => !!(process.env.COPERNICUS_CLIENT_ID && process.env.COPERNICUS_CLIENT_SECRET);
+/** A conta da Arini no Copernicus (Sentinel Hub) está configurada? */
+export const contaCopernicus = () => !!(process.env.COPERNICUS_CLIENT_ID && process.env.COPERNICUS_CLIENT_SECRET);
+
+/**
+ * Cena e NDVI funcionam? Com a conta, pelo Sentinel Hub; sem ela, pelo
+ * Planetary Computer (planetary.ts, 03/12/2026), que não pede conta.
+ * SENTINEL_PLANETARY=0 desliga essa segunda porta.
+ */
+export const processamentoLigado = () => contaCopernicus() || process.env.SENTINEL_PLANETARY !== "0";
 
 export class SemContaCopernicus extends Error {
   constructor() { super("conta do Copernicus Data Space ainda não configurada (COPERNICUS_CLIENT_ID / COPERNICUS_CLIENT_SECRET)"); }
@@ -87,7 +96,7 @@ let token: { valor: string; vence: number } | null = null;
 let pedindo: Promise<string> | null = null;
 
 async function obterToken(): Promise<string> {
-  if (!processamentoLigado()) throw new SemContaCopernicus();
+  if (!contaCopernicus()) throw new SemContaCopernicus();
   if (token && Date.now() < token.vence) return token.valor;
   pedindo ??= (async () => {
     try {
@@ -164,7 +173,11 @@ function evaluatePixel(s) {
 }`;
 
 /** Um recorte da cena (tile do mapa, em EPSG:3857) em PNG. */
-export async function imagemCena(o: { bbox3857: Bbox4; data: string; tipo: TipoImagem; px?: number }): Promise<Buffer> {
+export async function imagemCena(o: { bbox3857: Bbox4; data: string; tipo: TipoImagem; px?: number; tile?: { z: number; x: number; y: number } }): Promise<Buffer> {
+  if (!contaCopernicus()) {
+    if (!o.tile) throw new SemContaCopernicus();
+    return tilePlanetary({ data: o.data, tipo: o.tipo, ...o.tile });
+  }
   const px = o.px ?? 256;
   const r = await sh("/api/v1/process", {
     input: {
@@ -188,6 +201,7 @@ export type EstatisticaNdvi = {
  * para o pedido ficar abaixo de ~1.000 × 1.000 pixels.
  */
 export async function ndviDaArea(bbox: Bbox4, data: string): Promise<EstatisticaNdvi> {
+  if (!contaCopernicus()) return ndviPlanetary(bbox, data);
   const largM = (bbox[2] - bbox[0]) * 111_320 * Math.cos(((bbox[1] + bbox[3]) / 2) * Math.PI / 180);
   const altM = (bbox[3] - bbox[1]) * 110_540;
   const res = Math.max(10, Math.ceil(Math.max(largM, altM) / 1000));
