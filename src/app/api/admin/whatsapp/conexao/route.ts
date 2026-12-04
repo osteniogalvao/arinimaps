@@ -3,12 +3,13 @@ import { ator, temSetor } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { urlDoSite } from "@/lib/compartilhar";
 import { numeroDaApiWhatsapp, provedorWhatsapp } from "@/lib/meta";
-import { evolutionConectar, evolutionConfigurada, evolutionEstado, evolutionPreparar, EvolutionErro } from "@/lib/whatsapp/evolution";
+import { evolutionConectar, evolutionConfigurada, evolutionDesconectar, evolutionEstado, evolutionPreparar, EvolutionErro } from "@/lib/whatsapp/evolution";
 
 /**
  * Conexão do WhatsApp (Diretoria). GET: provedor, estado e número.
  * POST {acao:"preparar"}: cria a instância na Evolution e aponta o webhook.
  * POST {acao:"qr"}: QR Code para ler no celular do número.
+ * POST {acao:"refazer"}: desconecta o aparelho e devolve o QR Code novo.
  */
 const semCache = { headers: { "Cache-Control": "private, no-store" } };
 
@@ -49,6 +50,13 @@ export async function POST(request: Request) {
       return NextResponse.json(r, semCache);
     }
     if (b?.acao === "qr") return NextResponse.json(await evolutionConectar(canal), semCache);
+    if (b?.acao === "refazer") {
+      await evolutionDesconectar(canal);
+      await logAudit({ user_id: a!.userId, acao: "whatsapp_reconexao", entidade: "whatsapp", dados_depois: { instancia: canal ?? "principal" } });
+      // a Evolution leva alguns segundos para sair do "open" e oferecer o QR novo
+      await new Promise((r) => setTimeout(r, 3_000));
+      return NextResponse.json(await evolutionConectar(canal), semCache);
+    }
   } catch (e) {
     if (e instanceof EvolutionErro) return NextResponse.json({ error: e.mensagem }, { status: 502 });
     throw e;

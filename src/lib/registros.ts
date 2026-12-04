@@ -174,13 +174,14 @@ export const RECURSOS: Recurso[] = [
   },
   {
     id: "contas-bancarias", tabela: "contas_bancarias", titulo: "Contas e caixa", singular: "conta", eyebrow: "Financeiro",
-    descricao: "Bancos, caixa físico e gateway. Todo lançamento cai numa conta (sem escolher, vai para a conta principal); o saldo aparece em Financeiro > Caixa.",
-    ler: ["financeiro", "diretoria"], escrever: ["financeiro", "diretoria"],
+    descricao: "Bancos, cartões, caixa físico e gateway. Todo lançamento cai numa conta (sem escolher, vai para a conta principal); o saldo aparece em Financeiro > Caixa. Só a Diretoria cria e edita contas e saldos; o Financeiro lança entradas e despesas.",
+    // contas e saldos são da Diretoria; o gestor financeiro só lança (documento do Carlos, 03/12, seção 5)
+    ler: ["financeiro", "diretoria"], escrever: ["diretoria"],
     tituloColuna: "nome", ordem: { coluna: "nome", asc: true }, busca: ["nome", "banco"],
     campos: [
       { nome: "nome", rotulo: "Nome", tipo: "texto", obrigatorio: true },
       { nome: "tipo", rotulo: "Tipo", tipo: "select", obrigatorio: true, lista: true, padrao: "conta_corrente", opcoes: [
-        ["conta_corrente", "Conta corrente"], ["poupanca", "Poupança"], ["caixa", "Caixa físico"], ["investimento", "Investimento"], ["gateway", "Gateway (Asaas etc.)"]] },
+        ["conta_corrente", "Conta corrente"], ["poupanca", "Poupança"], ["caixa", "Caixa físico"], ["investimento", "Investimento"], ["gateway", "Gateway (Asaas etc.)"], ["cartao", "Cartão de crédito (0190)"]] },
       { nome: "banco", rotulo: "Banco", tipo: "texto", lista: true },
       { nome: "agencia", rotulo: "Agência", tipo: "texto" },
       { nome: "numero", rotulo: "Número da conta", tipo: "texto" },

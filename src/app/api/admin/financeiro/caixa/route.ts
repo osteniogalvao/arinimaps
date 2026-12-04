@@ -7,7 +7,7 @@ import { logAudit } from "@/lib/audit";
 /**
  * Caixa (migration 0157). Financeiro e Diretoria.
  *   { acao: "movimento", conta_bancaria_id, natureza, valor, data, historico, conta_id? }
- *   { acao: "transferencia", de, para, valor, data, historico? }
+ *   { acao: "transferencia", de, para, valor, data, historico? }   (só Diretoria)
  */
 const UUID = /^[0-9a-f-]{36}$/i;
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
@@ -37,6 +37,8 @@ export async function POST(request: Request) {
   }
 
   if (b.acao === "transferencia") {
+    // mexe no saldo das contas: só a Diretoria (documento do Carlos, 03/12, seção 5)
+    if (!temSetor(a, "diretoria")) return erro("Transferência entre contas é da Diretoria.", 403);
     if (!UUID.test(String(b.de)) || !UUID.test(String(b.para)) || b.de === b.para) return erro("Escolha duas contas diferentes.");
     const { data: contas } = await admin.from("contas_bancarias").select("id, nome").in("id", [b.de, b.para]);
     if ((contas ?? []).length !== 2) return erro("Conta não encontrada.");

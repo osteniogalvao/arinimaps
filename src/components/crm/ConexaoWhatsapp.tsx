@@ -22,13 +22,14 @@ export default function ConexaoWhatsapp() {
     const t = setInterval(carregar, 8_000);
     return () => clearInterval(t);
   }, [carregar]);
-  async function acao(nome: "preparar" | "qr", linha?: "cotacoes") {
-    setOcupado(true); setAviso("");
+  const [confirmarRefazer, setConfirmarRefazer] = useState(false);
+  async function acao(nome: "preparar" | "qr" | "refazer", linha?: "cotacoes") {
+    setOcupado(true); setAviso(""); setConfirmarRefazer(false);
     const r = await fetch("/api/admin/whatsapp/conexao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: nome, linha }) }).catch(() => null);
     const j = await r?.json().catch(() => ({}));
     setOcupado(false);
     if (!r?.ok) return setAviso(j?.error ?? "Não foi possível falar com a Evolution.");
-    if (nome === "qr") setQr(j); else setAviso((j.criada ? "Instância criada" : "Webhook atualizado") + " · " + j.webhook);
+    if (nome === "qr" || nome === "refazer") setQr(j); else setAviso((j.criada ? "Instância criada" : "Webhook atualizado") + " · " + j.webhook);
     void carregar();
   }
   if (!e) return <p className="text-sm text-texto-2">Carregando a conexão…</p>;
@@ -54,6 +55,18 @@ export default function ConexaoWhatsapp() {
               <QrCode className="size-4" /> Gerar QR Code
             </button>
           )}
+          {/* conectado mas recebendo com atraso (sessão corrompida): desconecta e lê o QR de novo */}
+          {e.estado === "open" && (confirmarRefazer ? (
+            <span className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-critico/40 px-3 py-1.5 text-sm">
+              O WhatsApp fica fora até alguém ler o QR Code no celular do número.
+              <button type="button" disabled={ocupado} onClick={() => acao("refazer")} className="btn-verde px-3 py-1.5 text-xs">Desconectar agora</button>
+              <button type="button" onClick={() => setConfirmarRefazer(false)} className="text-xs underline">Cancelar</button>
+            </span>
+          ) : (
+            <button type="button" disabled={ocupado} onClick={() => setConfirmarRefazer(true)} className="inline-flex items-center gap-2 rounded-xl border border-linha px-4 py-2">
+              <QrCode className="size-4" /> Reconectar com QR Code novo
+            </button>
+          ))}
           {e.cotacoes && (
             <button type="button" disabled={ocupado} onClick={() => acao("preparar", "cotacoes")} className="inline-flex items-center gap-2 rounded-xl border border-linha px-4 py-2">
               <Webhook className="size-4" /> Número de cotações ({e.cotacoes})

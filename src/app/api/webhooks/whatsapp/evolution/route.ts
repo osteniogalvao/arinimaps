@@ -59,6 +59,9 @@ const IGNORAR = new Set([
   "requestPhoneNumberMessage", "appStateSyncKeyShare", "appStateSyncKeyRequest", "initialSecurityNotificationSettingSync",
   "peerDataOperationRequestMessage", "peerDataOperationRequestResponseMessage", "secretEncryptedMessage",
 ]);
+/** Atraso que já indica sessão com defeito (a fila normal do WhatsApp entrega em segundos). */
+const ATRASO_ALERTA_S = 2 * 3600;
+
 /** Envelopes que só embrulham a mensagem de verdade (mensagens temporárias, visualização única, documento com legenda). */
 const ENVELOPES = ["ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "viewOnceMessageV2Extension", "documentWithCaptionMessage"];
 
@@ -143,6 +146,18 @@ export async function POST(request: Request) {
       if (t.nome) v.contacts!.push({ wa_id: t.msg.from, profile: { name: t.nome } });
     }
     if (v.messages!.length && !(await processarValorWhatsapp(v, canal))) return NextResponse.json({ ok: false }, { status: 503 });
+    // número "conectado" que só recebe com horas de atraso (sessão corrompida, 24/11 a 03/12/2026):
+    // o estado continua open, então vira tarefa para ler o QR Code de novo
+    const atraso = Math.max(0, ...v.messages!.map((m) => (m.timestamp ? Date.now() / 1000 - Number(m.timestamp) : 0)));
+    if (principal && atraso > ATRASO_ALERTA_S) {
+      await supabaseAdmin().rpc("fn_tarefa_automatica", {
+        p_chave: `whatsapp_atrasado:${instancia}:${new Date().toISOString().slice(0, 10)}`, p_regra: "whatsapp_desconectado", p_setor: "comercial",
+        p_titulo: "WhatsApp da ARINI recebendo mensagens atrasadas",
+        p_descricao: `Mensagens estão chegando com ${Math.round(atraso / 3600)} h de atraso: o menu e a Ari não respondem mensagem atrasada. `
+          + "Em Atendimento > Canais, use \"Reconectar com QR Code novo\" e leia o código no celular do número.",
+        p_responsavel: null, p_prazo: new Date().toISOString().slice(0, 10), p_prioridade: "alta",
+      }).then(() => undefined, () => undefined);
+    }
   } else if (tipo === "messages.update") {
     const statuses: NonNullable<ValorWhatsapp["statuses"]> = [];
     for (const d of itens as AtualizacaoEvolution[]) {

@@ -91,8 +91,23 @@ export async function POST(request: Request) {
           const igual = (outras ?? []).find((o) => o.id !== b.id && String(o.rotulo).trim().toLowerCase() === rotulo.toLowerCase());
           if (igual) throw new Erro(`A opção ${igual.chave} já tem esse texto. Mude o texto ou desative uma das duas.`, 409);
         }
-        conferir(b.id && UUID.test(String(b.id))
-          ? await admin.from("atendimento_menu_opcoes").update(linha).eq("id", String(b.id))
+        // tecla de outra opção: as duas trocam de tecla (ramais não salvavam ao renumerar, Carlos 03/12)
+        const { data: dona } = await admin.from("atendimento_menu_opcoes").select("id, chave").eq("chave", chave).maybeSingle();
+        const id = b.id && UUID.test(String(b.id)) ? String(b.id) : null;
+        if (dona && dona.id !== id) {
+          if (!id) throw new Erro(`A tecla ${chave} já é de outra opção. Escolha outra tecla ou deixe em branco para usar a próxima livre.`, 409);
+          const { data: atual } = await admin.from("atendimento_menu_opcoes").select("chave").eq("id", id).maybeSingle();
+          if (!atual) throw new Erro("Opção não encontrada.", 404);
+          // a coluna chave é única: a outra passa por uma tecla provisória antes de receber a antiga desta
+          conferir(await admin.from("atendimento_menu_opcoes").update({ chave: `~${dona.id.slice(0, 8)}` }).eq("id", dona.id));
+          const r = await admin.from("atendimento_menu_opcoes").update(linha).eq("id", id);
+          // devolve a tecla da outra: a troca só completa se esta gravou
+          conferir(await admin.from("atendimento_menu_opcoes").update({ chave: r.error ? chave : atual.chave }).eq("id", dona.id));
+          conferir(r);
+          break;
+        }
+        conferir(id
+          ? await admin.from("atendimento_menu_opcoes").update(linha).eq("id", id)
           : await admin.from("atendimento_menu_opcoes").insert(linha));
         break;
       }

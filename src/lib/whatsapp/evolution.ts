@@ -133,6 +133,14 @@ export async function evolutionConectar(canal?: string) {
 }
 
 /**
+ * Desconecta o aparelho (logout) para ler um QR Code novo. Resolve a sessão
+ * corrompida que fica "open" mas recebe com horas de atraso (03/12/2026).
+ */
+export async function evolutionDesconectar(canal?: string) {
+  await chamar("DELETE", `/instance/logout/${encodeURIComponent(instancia(canal))}`, undefined, 15_000);
+}
+
+/**
  * Comportamento do número (as "Ligações recebidas" do atendimento antigo):
  * recusar chamadas com uma mensagem, ignorar grupos, aparecer sempre online e
  * marcar como lida. É a tela /settings da Evolution v2.
