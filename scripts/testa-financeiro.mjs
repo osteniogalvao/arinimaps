@@ -116,6 +116,7 @@ test("CSV de ponto torna fórmula no nome do colaborador texto literal", async (
     ...modulosFinanceiros(admin),
     "@/lib/authz": { ator: async () => ({ ehArini: true, userId: "diretoria" }), temSetor: () => true },
     "@/lib/ponto": carregar("lib/ponto.ts"),
+    "@/lib/ponto-gestor": carregar("lib/ponto-gestor.ts", { "@/lib/supabase/admin": { supabaseAdmin: () => admin } }),
   });
   const resposta = await GET(new Request("https://teste.invalid/ponto?mes=2026-01&user=colaborador"));
   assert.equal(resposta.status, 200);
