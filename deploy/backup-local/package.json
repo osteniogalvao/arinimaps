@@ -1,0 +1,7 @@
+{
+  "name": "arini-backup-local",
+  "private": true,
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

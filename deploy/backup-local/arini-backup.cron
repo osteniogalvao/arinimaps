@@ -1,0 +1,4 @@
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+30 3 * * * root /usr/bin/python3 /opt/arini-backup-local/executar.py banco >> /var/log/arini-backup.log 2>&1
+0 4 * * * root /usr/bin/python3 /opt/arini-backup-local/executar.py arquivos >> /var/log/arini-backup.log 2>&1
