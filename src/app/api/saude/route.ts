@@ -86,7 +86,9 @@ async function verificarComponentes() {
         const nomes = semVerificacao.map((f) => f.sonda_url ? f.nome : f.nome + " (sem sonda)");
         detalhes.push(`Sem verificação (${nomes.length}): ${nomes.join(", ")}`);
       }
-      return detalhes.join(". ");
+      const detalhe = detalhes.join(". ");
+      if (instaveis.length) throw new Error(detalhe);
+      return detalhe;
     }),
   ]);
   const ia: Item = { ok: true, detalhe: iaConfigurada() ? "chave configurada" : "sem ANTHROPIC_API_KEY (assistente desligado)" };

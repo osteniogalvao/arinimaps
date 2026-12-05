@@ -49,6 +49,9 @@ jobs:
       - name: Tipos
         run: npx next typegen && npx tsc --noEmit
 
+      - name: Testar monitoramento das fontes
+        run: node --test scripts/testa-saude-fontes.mjs
+
       - name: Testar recorte de camadas
         run: |
           node --experimental-strip-types --test scripts/testa-satelite-nuvens.mjs

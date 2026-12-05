@@ -51,5 +51,10 @@ next-env.d.ts
 /.claude/worktrees/
 .omc/
 
+# Pesquisa comercial privada e ferramentas locais, fora do deploy
+/founder/
+/.impeccable/
+/supabase/.temp/
+
 # cache local dos coletores Python
 __pycache__/
