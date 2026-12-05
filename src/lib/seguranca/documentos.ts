@@ -144,19 +144,11 @@ export async function resolverArquivo(a: Ator, path: string): Promise<ArquivoRes
       nome: d.arquivo_nome ?? nomeDoPath(path), documentoId: d.id };
   }
 
-  // Atestado médico (migration 0188): a própria pessoa, a Diretoria e o gestor de um setor dela
+  // O gestor acompanha a ausência. O anexo médico pertence ao titular e à Diretoria.
   if (prefixo === "atestados" && UUID.test(chave ?? "")) {
     const { data: aj, error } = await admin.from("ponto_ajustes").select("id, user_id, anexo_nome").eq("anexo_path", path).maybeSingle();
     if (error || !aj || aj.user_id !== chave) return null;
-    let permitido = aj.user_id === a.userId || temSetor(a, "diretoria");
-    if (!permitido && a.ehArini) {
-      const [{ data: eu }, { data: dono }] = await Promise.all([
-        admin.from("profiles").select("setores_gestor").eq("user_id", a.userId).maybeSingle(),
-        admin.from("profiles").select("setores").eq("user_id", aj.user_id).maybeSingle(),
-      ]);
-      const gere = (eu?.setores_gestor ?? []) as string[];
-      permitido = ((dono?.setores ?? []) as string[]).some((s) => gere.includes(s));
-    }
+    const permitido = aj.user_id === a.userId || temSetor(a, "diretoria");
     return { ...base, categoria: "documento", permitido, motivo: permitido ? null : "atestado de outra pessoa",
       nome: aj.anexo_nome ?? nomeDoPath(path), documentoId: aj.id };
   }

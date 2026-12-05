@@ -31,7 +31,7 @@ export default async function PontoEquipe() {
     admin.from("profiles").select("user_id, nome").in("role", ["admin_central", "analista_arini"]).eq("ativo", true).order("nome"),
     admin.from("ponto_jornadas").select("*"),
     admin.from("ponto_marcacoes").select("user_id, marcado_em").gte("marcado_em", new Date(`${hoje}T00:00:00-03:00`).toISOString()).order("marcado_em"),
-    admin.from("ponto_ajustes").select("*").eq("status", "pendente").order("created_at"),
+    diretoria ? admin.from("ponto_ajustes").select("*").eq("status", "pendente").order("created_at") : { data: [] },
   ]);
   // gestor: só a equipe dos setores que ele gere
   const visivel = (id: string) => diretoria || !!gerida?.has(id);

@@ -6,9 +6,7 @@ import { notificar } from "@/lib/notificacoes";
 import { conferirArquivo } from "@/lib/seguranca/arquivos";
 
 /**
- * Atestado médico (documento da Diretoria corrigido pelo Carlos, 02/12/2026):
- * o funcionário informa o período e sobe o atestado em PDF ou foto. A Diretoria
- * e o gestor do setor da pessoa veem a ausência e podem abrir o documento.
+ * O funcionário envia o atestado à Diretoria. O gestor recebe o período da ausência.
  */
 async function pedirAtestado(a: NonNullable<Awaited<ReturnType<typeof ator>>>, form: FormData) {
   const data = String(form.get("data") ?? "");
@@ -41,7 +39,7 @@ async function pedirAtestado(a: NonNullable<Awaited<ReturnType<typeof ator>>>, f
     const gestor = ((p.setores_gestor ?? []) as string[]).some((s) => meus.includes(s));
     const diretoria = p.role === "admin_central" || ((p.setores ?? []) as string[]).includes("diretoria");
     if (gestor || diretoria)
-      await notificar(p.user_id, "info", `Atestado de ${eu?.nome ?? "alguém da equipe"}`, periodo, diretoria ? "/admin/ponto/equipe" : "/admin/ponto/ausencias", `ponto_ajuste:${novo.id}`);
+      await notificar(p.user_id, "info", `${diretoria ? "Atestado" : "Ausência"} de ${eu?.nome ?? "alguém da equipe"}`, periodo, diretoria ? "/admin/ponto/equipe" : "/admin/ponto/ausencias", `ponto_ajuste:${novo.id}`);
   }
   return NextResponse.json({ ok: true });
 }
@@ -98,7 +96,8 @@ export async function PATCH(request: Request) {
     status: aprovar ? "aprovado" : "reprovado", decidido_por: a!.userId, decidido_em: new Date().toISOString(), resposta: resposta || null,
   }).eq("id", aj.id).eq("status","pendente").select("id").maybeSingle();
   if(decisao.error||!decisao.data)return NextResponse.json({error:"Não foi possível confirmar a decisão. Atualize o pedido."},{status:409});
-  await logAudit({ user_id: a!.userId, acao: aprovar ? "ponto_ajuste_aprovado" : "ponto_ajuste_recusado", entidade: "ponto_ajustes", entidade_id: aj.id, dados_antes: aj });
+  const antes = aj.tipo === "atestado" ? { tipo: aj.tipo, status: aj.status, data: aj.data, data_fim: aj.data_fim } : aj;
+  await logAudit({ user_id: a!.userId, acao: aprovar ? "ponto_ajuste_aprovado" : "ponto_ajuste_recusado", entidade: "ponto_ajustes", entidade_id: aj.id, dados_antes: antes });
   await notificar(aj.user_id, aprovar ? "info" : "atencao", aprovar ? "Seu ajuste de ponto foi aprovado" : "Seu ajuste de ponto foi recusado",
     resposta || null, "/admin/ponto");
   return NextResponse.json({ ok: true });

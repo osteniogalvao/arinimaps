@@ -11,6 +11,7 @@ import PedirAjuste from "@/components/ponto/PedirAjuste";
 import DefinirPin from "@/components/ponto/DefinirPin";
 import { ator } from "@/lib/authz";
 import { podeOperarTerminal } from "@/lib/ponto-terminal";
+import { urlArquivo } from "@/lib/seguranca/link-arquivo";
 
 const AJUSTE_LABEL: Record<string, string> = { incluir: "Incluir marcação", desconsiderar: "Desconsiderar marcação", abono: "Abonar o dia", atestado: "Atestado médico" };
 
@@ -126,6 +127,7 @@ export default async function Ponto({ searchParams }: PageProps<"/admin/ponto">)
                   <Etiqueta tom={a.status === "aprovado" ? "verde" : a.status === "reprovado" ? "critico" : "ouro"}>{a.status}</Etiqueta>
                 </div>
                 <p className="mt-0.5 text-xs text-texto-2">{a.motivo}{a.resposta ? ` · Resposta: ${a.resposta}` : ""}</p>
+                {a.anexo_path && <a href={urlArquivo(a.anexo_path)} target="_blank" className="text-xs font-semibold text-verde hover:underline">Abrir meu atestado</a>}
               </div>
             ))}
             {!ajustes?.length && <p className={LISTA_VAZIA}>Nenhum pedido.</p>}

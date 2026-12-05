@@ -13,9 +13,8 @@ const TIPO: Record<string, string> = { abono: "Folga / abono", atestado: "Atesta
 const dia = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("pt-BR");
 
 /**
- * Ausências da equipe (documento da Diretoria corrigido pelo Carlos em
- * 02/12/2026): o gestor vê as ausências e os atestados (PDF ou foto) de quem
- * trabalha nos setores que ele gere; a Diretoria vê todos.
+ * O gestor vê o período e a situação da ausência da equipe. O motivo e o
+ * arquivo médico ficam na visão da Diretoria e no ponto individual do titular.
  */
 export default async function Ausencias() {
   const user = await exigirEquipe();
@@ -26,9 +25,13 @@ export default async function Ausencias() {
   if (!diretoria && !gere.length) redirect("/admin/ponto");
 
   const desde = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
+  const tabela = admin.from("ponto_ajustes");
+  const consulta = diretoria
+    ? tabela.select("id,user_id,tipo,data,data_fim,status,motivo,anexo_path")
+    : tabela.select("id,user_id,tipo,data,data_fim,status");
   const [{ data: equipe }, { data: ajustes }] = await Promise.all([
     admin.from("profiles").select("user_id, nome, setores").in("role", ["admin_central", "analista_arini"]).eq("ativo", true),
-    admin.from("ponto_ajustes").select("*").in("tipo", ["abono", "atestado"]).gte("data", desde).order("data", { ascending: false }).limit(300),
+    consulta.in("tipo", ["abono", "atestado"]).gte("data", desde).order("data", { ascending: false }).limit(300),
   ]);
   const pessoa = new Map((equipe ?? []).map((p) => [p.user_id, p]));
   const visiveis = (ajustes ?? []).filter((a) => {
@@ -49,7 +52,7 @@ export default async function Ausencias() {
           {ausentesHoje.map((a) => (
             <div key={a.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
               <span className="font-medium text-texto">{pessoa.get(a.user_id)?.nome ?? "—"}</span>
-              <Etiqueta tom="ouro">{TIPO[a.tipo]}</Etiqueta>
+              <Etiqueta tom="ouro">{diretoria ? TIPO[a.tipo] : "Ausência"}</Etiqueta>
               <span className="text-texto-2">até {dia(a.data_fim ?? a.data)}</span>
             </div>
           ))}
@@ -62,13 +65,13 @@ export default async function Ausencias() {
           {visiveis.map((a) => (
             <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm">
               <span className="min-w-0">
-                <span className="font-medium text-texto">{pessoa.get(a.user_id)?.nome ?? "—"} · {TIPO[a.tipo]}</span>
+                <span className="font-medium text-texto">{pessoa.get(a.user_id)?.nome ?? "—"} · {diretoria ? TIPO[a.tipo] : "Ausência"}</span>
                 <span className="mt-0.5 block text-xs text-texto-2">
-                  {dia(a.data)}{a.data_fim && a.data_fim !== a.data ? ` a ${dia(a.data_fim)}` : ""} · {a.motivo}
+                  {dia(a.data)}{a.data_fim && a.data_fim !== a.data ? ` a ${dia(a.data_fim)}` : ""}{diretoria && "motivo" in a && a.motivo ? ` · ${a.motivo}` : ""}
                 </span>
               </span>
               <span className="flex items-center gap-3">
-                {a.anexo_path && <a href={urlArquivo(a.anexo_path)} target="_blank" className="text-xs font-semibold text-verde hover:underline">Abrir o atestado</a>}
+                {diretoria && "anexo_path" in a && typeof a.anexo_path === "string" && <a href={urlArquivo(a.anexo_path)} target="_blank" className="text-xs font-semibold text-verde hover:underline">Abrir o atestado</a>}
                 <Etiqueta tom={a.status === "aprovado" ? "verde" : a.status === "reprovado" ? "critico" : "ouro"}>{a.status}</Etiqueta>
               </span>
             </div>

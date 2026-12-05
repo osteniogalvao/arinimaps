@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     admin.from("ponto_jornadas").select("*").eq("user_id", alvo).maybeSingle(),
     admin.from("ponto_marcacoes").select("id, nsr, marcado_em, origem, hash").eq("user_id", alvo)
       .gte("marcado_em", inicio.toISOString()).lt("marcado_em", fim.toISOString()).order("marcado_em"),
-    admin.from("ponto_ajustes").select("*").eq("user_id", alvo).eq("status", "aprovado"),
+    admin.from("ponto_ajustes").select("tipo, data, data_fim, marcacao_id").eq("user_id", alvo).eq("status", "aprovado"),
   ]);
   let linhas: string[];
   if (u.searchParams.get("formato") === "marcacoes") {

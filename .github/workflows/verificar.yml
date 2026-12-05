@@ -71,6 +71,7 @@ jobs:
           node scripts/testa-recortes-cad.mjs
           node --test scripts/testa-privacidade-espelho.mjs
           node --test scripts/testa-insumos-nota.mjs
+          node --test scripts/testa-atestados.mjs
 
       - name: Testar assinaturas, cartão e emissão fiscal com dados sintéticos
         env:
