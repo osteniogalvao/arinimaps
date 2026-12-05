@@ -18,22 +18,28 @@ const nomeSeguro = (nome: string) => nome.replace(/[^\w.\- ]+/g, "_").slice(0, 1
 
 export type MidiaGuardada = { dados: Buffer; mimetype: string; nome: string };
 
-/** Busca na Evolution e guarda. Tenta de novo uma vez: a Evolution pode ainda estar gravando a mensagem. */
+/** Em falha temporária, repete a etapa pendente e reaproveita o arquivo já recebido. */
 export async function guardarMidiaRecebida(mensagemId: string, waId: string, canal?: string): Promise<MidiaGuardada | null> {
+  let arquivo: MidiaGuardada | null = null;
   for (let tentativa = 0; tentativa < 2; tentativa++) {
     try {
-      const f = await evolutionMidiaRecebida(waId, canal);
-      const nome = nomeSeguro(f.nome || `arquivo-${mensagemId.slice(0, 8)}${extensao(f.mimetype)}`);
+      if (!arquivo) {
+        const f = await evolutionMidiaRecebida(waId, canal);
+        if (!f.dados.length) throw new Error("Arquivo vazio na Evolution.");
+        const nome = nomeSeguro(f.nome || `arquivo-${mensagemId.slice(0, 8)}${extensao(f.mimetype)}`);
+        arquivo = { dados: f.dados, mimetype: f.mimetype, nome };
+      }
       const { error } = await supabaseAdmin().storage.from("docs")
-        .upload(`${pasta(mensagemId)}/${nome}`, f.dados, { contentType: f.mimetype, upsert: true });
-      if (error) console.error("[whatsapp-midia] upload:", error.message);
-      return { dados: f.dados, mimetype: f.mimetype, nome };
+        .upload(`${pasta(mensagemId)}/${arquivo.nome}`, arquivo.dados, { contentType: arquivo.mimetype, upsert: true });
+      if (error) throw error;
+      return arquivo;
     } catch (e) {
       if (tentativa === 0) await new Promise((r) => setTimeout(r, 3_000));
-      else console.error("[whatsapp-midia] Evolution:", e instanceof Error ? e.message : e);
+      else console.error(arquivo ? "[whatsapp-midia] upload:" : "[whatsapp-midia] Evolution:", e instanceof Error ? e.message : e);
     }
   }
-  return null;
+  // Mesmo sem cópia no Storage, a conversa ainda pode mostrar os bytes recebidos.
+  return arquivo;
 }
 
 /** A cópia guardada, ou null se a mensagem ainda não tem. */

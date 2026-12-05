@@ -81,3 +81,31 @@ test("Abrir CRM duas vezes na mesma conversa não duplica item nem perde víncul
   assert.equal((await a.post({acao:"abrir_crm",pipeline_id:a.funil})).status,409);
   assert.equal(a.tab.crm_itens.length,1);assert.equal(a.c.crm_item_id,original);
 });
+
+test("Falha temporária no Storage repete o upload sem baixar novamente o áudio da Evolution", async () => {
+  const dados = Buffer.from("audio sintetico");
+  const caminhos = [];
+  let downloads = 0;
+  const bucket = {
+    async upload(caminho, bytes) {
+      assert.equal(bytes, dados);
+      caminhos.push(caminho);
+      return { error: caminhos.length === 1 ? new Error("Storage indisponível") : null };
+    },
+  };
+  const midia = carregar("lib/whatsapp/midia.ts", {
+    "server-only": {},
+    "@/lib/supabase/admin": { supabaseAdmin: () => ({ storage: { from: () => bucket } }) },
+    "@/lib/whatsapp/evolution": {
+      async evolutionMidiaRecebida() {
+        downloads++;
+        return { dados, mimetype: "audio/ogg", nome: "voz.ogg" };
+      },
+    },
+  });
+  const id = randomUUID();
+  const resultado = await midia.guardarMidiaRecebida(id, "mensagem-sintetica");
+  assert.equal(resultado.dados, dados);
+  assert.equal(downloads, 1);
+  assert.deepEqual(caminhos, Array(2).fill(`whatsapp/midia/${id}/voz.ogg`));
+});
