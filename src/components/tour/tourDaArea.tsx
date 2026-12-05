@@ -1,5 +1,5 @@
 import { bbox } from "@turf/turf";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { BotaoLink } from "@/components/ui/Pagina";
 import RaioDaConsulta from "@/components/rural/RaioDaConsulta";
 import { direitosDoTour } from "@/lib/map/acesso-tour";
@@ -37,7 +37,8 @@ export async function tourDaArea(
   const camadas = await camadasDaSessao(sessao);
   const raio = <RaioDaConsulta raioM={dados.raio} />;
   if (!camadas || (dados.geometria.type !== "Polygon" && dados.geometria.type !== "MultiPolygon")) {
-    if (dados.abrir) notFound();
+    // sem o tour no plano, o atalho "Tour 3D" do mapa volta para a consulta em vez de dar "página não encontrada"
+    if (dados.abrir) { if (!camadas) redirect(dados.caminho + "?raio_m=" + dados.raio); notFound(); }
     return raio;
   }
   const voltar = dados.caminho + "?raio_m=" + dados.raio;

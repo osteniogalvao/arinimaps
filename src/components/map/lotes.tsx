@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Flag, ListChecks, Lock, ScanSearch, X } from "lucide-react";
+import { ArrowRight, Box, Flag, ListChecks, Lock, ScanSearch, X } from "lucide-react";
 import { VIDRO, BotaoFechar } from "@/components/map/UiMapa";
 
 /** A partir deste zoom os lotes urbanos aparecem e ficam clicáveis. */
@@ -152,6 +152,13 @@ export function CartaoLote({ lote, onFechar, onVarios, logado = false }: { lote:
         )}
         <Link href={`/consulta/lote/${lote.id}`} className="btn-contorno flex w-full items-center justify-center gap-1.5 py-2.5 text-sm">
           <ScanSearch className="size-4" /> Consultar informações
+        </Link>
+        {/* Áudio do Carlos (02/12/2026, 18h30): no urbano não havia como abrir o
+            Tour 3D pelo perímetro do lote, como já há no CAR rural. Lote à venda
+            abre o tour do anúncio; os demais, o tour da consulta do lote. */}
+        <Link href={lote.anuncio ? `/imovel/${lote.anuncio}/tour` : `/consulta/lote/${lote.id}?tour=1`}
+          className="btn-contorno flex w-full items-center justify-center gap-1.5 py-2.5 text-sm">
+          <Box className="size-4" /> Tour 3D deste lote
         </Link>
         {!lote.anuncio && onVarios && (
           <button type="button" onClick={onVarios} className="btn-contorno flex w-full items-center justify-center gap-1.5 py-2.5 text-sm">
