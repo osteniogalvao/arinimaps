@@ -6,6 +6,7 @@ import { ETAPAS, ETAPA_LABEL } from "@/lib/funil";
 import { lerAgendaSetores } from "@/lib/agenda-setores-servidor";
 import MesaSetor, { type AvisoMesa, type ConversaMesa, type Funil, type ObservacaoMesa, type TarefaMesa } from "@/components/admin/MesaSetor";
 import { imoveisEsperandoSetor } from "@/lib/imoveis-setor-servidor";
+import { textoSemEnderecoDoAnexo } from "@/lib/atendimento-anexos-legado";
 
 export const metadata = { title: "Setor" };
 
@@ -96,7 +97,7 @@ export default async function MesaDoSetor({ params }: PageProps<"/admin/setor/[i
 
   return (
     <MesaSetor setor={setor} hoje={hoje}
-      conversas={(rConversas.data ?? []) as ConversaMesa[]} conversasErro={!!rConversas.error}
+      conversas={((rConversas.data ?? []) as ConversaMesa[]).map((c) => ({ ...c, ultimo_texto: textoSemEnderecoDoAnexo(c.ultimo_texto) }))} conversasErro={!!rConversas.error}
       funis={funis} agenda={agenda}
       tarefas={(rTarefas.data ?? []) as TarefaMesa[]} tarefasErro={!!rTarefas.error}
       imoveis={imoveis} avisos={(rAvisos.data ?? []) as AvisoMesa[]}

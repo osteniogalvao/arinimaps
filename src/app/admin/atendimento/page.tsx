@@ -3,6 +3,7 @@ import { ator, temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
 import { estaAdiada, falta0156, naAutomatica, papelAtendimento, podeVer, type Conversa } from "@/lib/atendimento";
+import { textoSemEnderecoDoAnexo } from "@/lib/atendimento-anexos-legado";
 import { caixasDoAtendimento } from "@/lib/atendimento-caixas";
 import InboxAtendimento from "@/components/atendimento/InboxAtendimento";
 
@@ -64,6 +65,7 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
   const conversas = ((lista ?? []) as Conversa[]).filter((c) => podeVer(a, papel, c))
     .filter((c) => caixa === "central" ? !naAutomatica(c) : caixa === "automatico" ? naAutomatica(c) : true)
     .filter((c) => caixa === "resolvidas" ? true : caixa === "adiadas" ? estaAdiada(c) : !estaAdiada(c))
+    .map((c) => ({ ...c, ultimo_texto: textoSemEnderecoDoAnexo(c.ultimo_texto) }))
     .sort((x, y) => filtros.ordem === "prioridade" ? (PESO[x.prioridade ?? "normal"] ?? 2) - (PESO[y.prioridade ?? "normal"] ?? 2)
       : filtros.ordem === "nao_lidas" ? Number(!!y.nao_lidas) - Number(!!x.nao_lidas) : 0);
   // etiquetas para o filtro: catálogo (0185) mais as que estão em uso

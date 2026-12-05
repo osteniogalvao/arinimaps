@@ -439,7 +439,7 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
           <div key={"m" + i.v.id} className={"max-w-[80%] rounded-xl px-3 py-2 text-sm " + (i.v.direcao === "saida" ? "ml-auto rounded-br-sm bg-verde text-white" : "mr-auto rounded-bl-sm border border-linha bg-superficie text-texto")}>
             {i.v.status === "apagada" ? <p className="italic opacity-80">Mensagem apagada</p> : <>
               <MidiaRecebida m={i.v} />
-              {!(MIDIA.includes(i.v.tipo) && (i.v.texto === `[${i.v.tipo}]` || i.v.texto?.startsWith("[document] "))) && <p className="whitespace-pre-wrap">{i.v.texto}</p>}
+              {i.v.texto && !(MIDIA.includes(i.v.tipo) && i.v.texto === `[${i.v.tipo}]`) && <p className="whitespace-pre-wrap">{i.v.texto}</p>}
             </>}
             <p className={"mt-0.5 text-[11px] " + (i.v.direcao === "saida" ? "text-right text-white/75" : "text-texto-2")}>
               {hora(i.v.created_at)}
@@ -606,7 +606,7 @@ function MidiaRecebida({ m }: { m: Msg }) {
   const [falhou, setFalhou] = useState(false);
   if (!MIDIA.includes(m.tipo)) return null;
   const url = `/api/admin/atendimento/midia/${m.id}`;
-  if (falhou) return <p className="text-xs text-texto-2">Arquivo indisponível no WhatsApp.</p>;
+  if (falhou) return <p className="text-xs text-texto-2">Não foi possível abrir este anexo no histórico da conversa.</p>;
   if (m.tipo === "image" || m.tipo === "sticker") {
     return (
       <a href={url} target="_blank" rel="noreferrer" className="mb-1 block">

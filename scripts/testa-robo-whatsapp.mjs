@@ -20,6 +20,37 @@ function carregar(arquivo, deps = {}) {
   return m;
 }
 
+test("webhook de álbum encaminha os itens com ID, tipo e legenda e ignora o pai", async (t) => {
+  const anterior = process.env.EVOLUTION_INSTANCE;
+  process.env.EVOLUTION_INSTANCE = "album-teste";
+  t.after(() => {
+    if (anterior === undefined) delete process.env.EVOLUTION_INSTANCE;
+    else process.env.EVOLUTION_INSTANCE = anterior;
+  });
+  const recebidas = [];
+  const api = carregar("app/api/webhooks/whatsapp/evolution/route.ts", {
+    "next/server": { NextResponse: Response },
+    "@/lib/audit": {}, "@/lib/supabase/admin": {},
+    "@/lib/meta": { provedorWhatsapp: () => "evolution" },
+    "@/lib/seguranca/corpo-limitado": { limitarFluxo: (body) => body },
+    "@/lib/whatsapp/evolution": { tokenWebhookEvolutionOk: () => true, telefoneDoJid: () => "5511000000000" },
+    "@/lib/whatsapp/receber": { processarValorWhatsapp: async (v) => { recebidas.push(...v.messages); return true; } },
+  });
+  const evento = (id, messageType, conteudo) => ({ key: { id }, messageType, message: { [messageType]: conteudo } });
+  const data = [
+    evento("pai", "albumMessage", { expectedImageCount: 1, expectedVideoCount: 1 }),
+    evento("vazio", "associatedChildMessage", {}),
+    evento("foto", "associatedChildMessage", { message: { imageMessage: { caption: "Fachada" } } }),
+    evento("video", "associatedChildMessage", { message: { videoMessage: {} } }),
+  ];
+  const response = await api.POST(new Request("http://localhost/webhook", { method: "POST",
+    body: JSON.stringify({ event: "messages.upsert", instance: "album-teste", data }) }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(recebidas.map((m) => [m.id, m.type, m.text?.body]), [
+    ["foto", "image", "Fachada"], ["video", "video", undefined],
+  ]);
+});
+
 /** Banco em memória com o pedaço do PostgREST que o atendimento usa. */
 function bancoEmMemoria(tabelas) {
   const casa = (r, [op, k, v]) => {

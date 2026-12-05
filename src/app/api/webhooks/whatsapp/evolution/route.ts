@@ -58,12 +58,14 @@ const IGNORAR = new Set([
   "deviceSentMessage", "botInvokeMessage", "callLogMesssage", "callLogMessage", "scheduledCallEditMessage",
   "requestPhoneNumberMessage", "appStateSyncKeyShare", "appStateSyncKeyRequest", "initialSecurityNotificationSettingSync",
   "peerDataOperationRequestMessage", "peerDataOperationRequestResponseMessage", "secretEncryptedMessage",
+  "albumMessage", // O pai contém só a contagem. Cada item chega com o próprio ID.
+  "associatedChildMessage", // Um item vazio ou malformado também não abre atendimento.
 ]);
 /** Atraso que já indica sessão com defeito (a fila normal do WhatsApp entrega em segundos). */
 const ATRASO_ALERTA_S = 2 * 3600;
 
 /** Envelopes que só embrulham a mensagem de verdade (mensagens temporárias, visualização única, documento com legenda). */
-const ENVELOPES = ["ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "viewOnceMessageV2Extension", "documentWithCaptionMessage"];
+const ENVELOPES = ["ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "viewOnceMessageV2Extension", "documentWithCaptionMessage", "associatedChildMessage"];
 
 function desembrulhar(m: ConteudoEvolution | undefined): ConteudoEvolution {
   let atual: ConteudoEvolution = m ?? {};

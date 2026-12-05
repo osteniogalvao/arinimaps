@@ -5,10 +5,14 @@ import { readFileSync } from "node:fs";
 import { compileFunction } from "node:vm";
 import { createHash, randomUUID } from "node:crypto";
 import ts from "typescript";
-function carregar(arquivo,deps={}) {
+function carregar(arquivo,deps={},processo=process) {
   const js=ts.transpileModule(readFileSync(new URL("../src/"+arquivo,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-  const m={};compileFunction(js,["require","exports"])(id=>{assert.ok(Object.hasOwn(deps,id),id);return deps[id];},m);return m;
+  const m={};compileFunction(js,["require","exports","process"])(id=>{assert.ok(Object.hasOwn(deps,id),id);return deps[id];},m,processo);return m;
 }
+const origemSintetica = "https://anexos.example.invalid";
+const anexosLegado = carregar("lib/atendimento-anexos-legado.ts", { "server-only": {}, "node:crypto": { createHash } }, {
+  env: { ATENDIMENTO_MIDIA_LEGADO_HOST_SHA256: createHash("sha256").update(new URL(origemSintetica).hostname).digest("hex") },
+});
 const setores=carregar("lib/setores.ts"), regras=carregar("lib/crmSetores.ts"),rotulos=carregar("lib/atendimento-rotulos.ts",{"@/lib/setores":setores}),horario=carregar("lib/atendimento-horario.ts");
 function ambiente() {
   const dono=randomUUID(),vendas=randomUUID(),juridico=randomUUID(),recepcao=randomUUID(),id=randomUUID(),funil=randomUUID();
@@ -36,9 +40,90 @@ function ambiente() {
   const meta={MetaErro:class extends Error {},telefoneWhatsapp:t=>t,whatsappConfigurado:()=>true};
   const deps={"server-only":{},"@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/authz":auth,"@/lib/meta":meta,"@/lib/meta-mensagens":social,"@/lib/notificacoes":{notificar:async(...v)=>avisos.push(v)},"@/lib/atendimento-rotulos":rotulos,"@/lib/atendimento-horario":horario,"next/server":{NextResponse:Response,after:()=>{}},"@/lib/rural/atendimento-whatsapp":{pedidoAtendimento:()=>null,respostaAtendimento:async()=>({texto:""})},"@/lib/atendimento-ari":{ariLigada:async()=>false,buscaClaraDeImovel:()=>false,codigoNoTexto:()=>null,pedeHumano:()=>false,responderComAri:async()=>null}};
   const atendimento=carregar("lib/atendimento.ts",deps);
-  const api=carregar("app/api/admin/atendimento/[id]/route.ts",{...deps,"next/server":{NextResponse:Response},"@/lib/audit":{logAudit:async()=>{}},"@/lib/seguranca/limite":{limitar:async()=>({permitido:true}),respostaLimite:()=>Response.json({}, {status:429})},"@/lib/crmSetores":regras,"@/lib/setores":setores,"@/lib/atendimento":atendimento,"@/lib/ia/config":{iaConfigurada:()=>false},"@/lib/ia/copiloto":{copiloto:async()=>null}});
-  return {c,tab,dono,vendas,juridico,recepcao,funil,envios,avisos,como(userId,lista,somenteLeitura=false){ator={userId,ehArini:true,setores:lista,somenteLeitura};},get:()=>api.GET(new Request("https://local.invalid/api/admin/atendimento/"+id),{params:Promise.resolve({id})}),post:b=>api.POST(new Request("https://local.invalid/api/admin/atendimento/"+id,{method:"POST",body:JSON.stringify(b)}),{params:Promise.resolve({id})})};
+  const api=carregar("app/api/admin/atendimento/[id]/route.ts",{...deps,"next/server":{NextResponse:Response},"@/lib/audit":{logAudit:async()=>{}},"@/lib/seguranca/limite":{limitar:async()=>({permitido:true}),respostaLimite:()=>Response.json({}, {status:429})},"@/lib/crmSetores":regras,"@/lib/setores":setores,"@/lib/atendimento":atendimento,"@/lib/atendimento-anexos-legado":anexosLegado,"@/lib/ia/config":{iaConfigurada:()=>false},"@/lib/ia/copiloto":{copiloto:async()=>null}});
+  const contexto = { params: Promise.resolve({ id }) };
+  const url = "https://local.invalid/api/admin/atendimento/" + id;
+  return {
+    c, tab, dono, vendas, juridico, recepcao, funil, envios, avisos,
+    depsMidia: { ...deps, "@/lib/atendimento": atendimento },
+    sair() { ator = null; },
+    como(userId, lista, somenteLeitura = false) { ator = { userId, ehArini: true, setores: lista, somenteLeitura }; },
+    get: () => api.GET(new Request(url), contexto),
+    post: (b) => api.POST(new Request(url, { method: "POST", body: JSON.stringify(b) }), contexto),
+  };
 }
+
+function cenarioDoAnexo({ waId = null, temCopia = false, provedor = "evolution" } = {}) {
+  const a = ambiente();
+  a.c.setor = "comercial";
+  const msg = { id: randomUUID(), conversa_id: a.c.id, direcao: "entrada", tipo: "audio", status: "received", canal: "whatsapp", wa_id: waId };
+  a.tab.whatsapp_mensagens.push(msg);
+  const arquivo = { dados: Buffer.from("audio de teste"), nome: "voz.ogg", mimetype: "audio/ogg" };
+  const chamadas = [];
+  const rota = carregar("app/api/admin/atendimento/midia/[mensagem]/route.ts", {
+    ...a.depsMidia,
+    "@/lib/meta": { provedorWhatsapp: () => provedor },
+    "@/lib/whatsapp/midia": {
+      TIPOS_MIDIA: ["audio"],
+      lerMidiaGuardada: async (id) => { chamadas.push(["storage", id]); return temCopia ? arquivo : null; },
+      guardarMidiaRecebida: async (id, chave) => { chamadas.push(["evolution", id, chave]); return arquivo; },
+    },
+  });
+  const get = (accept = "*/*") => rota.GET(new Request("https://local.invalid", { headers: { Accept: accept } }), { params: Promise.resolve({ mensagem: msg.id }) });
+  return { a, msg, chamadas, get };
+}
+
+test("Anexo importado sem ID do WhatsApp entrega a cópia privada pelo UUID da mensagem", async () => {
+  const { msg, chamadas, get } = cenarioDoAnexo({ temCopia: true });
+  const resposta = await get();
+  assert.equal(resposta.status, 200);
+  assert.equal(resposta.headers.get("content-type"), "audio/ogg");
+  assert.equal(resposta.headers.get("cache-control"), "private, no-store");
+  assert.equal(await resposta.text(), "audio de teste");
+  assert.deepEqual(chamadas, [["storage", msg.id]]);
+});
+
+test("Sem cópia privada, só um identificador válido na Evolution permite recuperar o arquivo", async () => {
+  for (const [waId, provedor] of [[null, "evolution"], [" ", "evolution"], ["https://terceiro.invalid/teste", "evolution"], ["ABC1", "meta"]]) {
+    const { msg, chamadas, get } = cenarioDoAnexo({ waId, provedor });
+    const resposta = await get();
+    assert.equal(resposta.status, 404);
+    assert.match((await resposta.json()).error, /anexo não está disponível/);
+    assert.deepEqual(chamadas, [["storage", msg.id]]);
+  }
+  const { msg, chamadas, get } = cenarioDoAnexo({ waId: "ABC123" });
+  assert.equal((await get()).status, 200);
+  assert.deepEqual(chamadas, [["storage", msg.id], ["evolution", msg.id, "ABC123"]]);
+  const documento = await cenarioDoAnexo().get("text/html");
+  assert.match(documento.headers.get("content-type"), /^text\/plain/);
+  assert.match(await documento.text(), /^Este anexo/);
+});
+
+test("Anexo privado exige acesso à conversa e mensagem disponível antes de consultar o armazenamento", async () => {
+  const { a, msg, chamadas, get } = cenarioDoAnexo({ waId: "ABC123", temCopia: true });
+  a.como(a.juridico, ["juridico"]);
+  assert.equal((await get()).status, 403);
+  a.sair();
+  assert.equal((await get()).status, 403);
+  a.como(a.vendas, ["comercial"]);
+  msg.status = "apagada";
+  assert.equal((await get()).status, 404);
+  assert.deepEqual(chamadas, []);
+});
+
+test("Histórico e prévia preservam legenda e link citado, ocultando a origem do anexo legado", async () => {
+  const a = ambiente();
+  const externo = "https://cliente.invalid/assinatura";
+  const texto = `[document] ${origemSintetica}/exemplo.pdf?chave=sintetica\nConferir ${externo}`;
+  a.c.ultimo_texto = texto;
+  a.tab.whatsapp_mensagens.push({ id: randomUUID(), conversa_id: a.c.id, direcao: "entrada", tipo: "document", texto });
+  const resposta = await a.get();
+  assert.equal(resposta.status, 200);
+  const corpo = await resposta.json();
+  assert.equal(corpo.mensagens[0].texto, `[document]\nConferir ${externo}`);
+  assert.equal(corpo.conversa.ultimo_texto, corpo.mensagens[0].texto);
+  assert.doesNotMatch(JSON.stringify(corpo), /anexos\.example\.invalid|chave=sintetica/);
+});
 
 test("Consulta mostra perfil vinculado usando Auth e Leitura não zera pendências da equipe",async()=>{
   const a=ambiente();a.c.setor='comercial';a.c.perfil_user_id=a.vendas;a.como(a.vendas,['comercial'],true);

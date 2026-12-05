@@ -11,6 +11,7 @@ import {
   canalDoContatoRotulo, contatoRotulo, crmAutomatico, eventoAtendimento, falta0156, nomeSetor, papelAtendimento, podeTriar, podeVer, PRIORIDADES, SETORES_ATENDIMENTO,
   type Conversa,
 } from "@/lib/atendimento";
+import { textoSemEnderecoDoAnexo } from "@/lib/atendimento-anexos-legado";
 import { iaConfigurada } from "@/lib/ia/config";
 import { copiloto, type LinhaConversa } from "@/lib/ia/copiloto";
 
@@ -43,7 +44,7 @@ async function carregar(id: string, a: Ator | null) {
   const papel = await papelAtendimento(a);
   const c = data as Conversa;
   if (!podeVer(a, papel, c)) throw new Erro("Esta conversa é de outra fila.", 403);
-  return { c, papel };
+  return { c: { ...c, ultimo_texto: textoSemEnderecoDoAnexo(c.ultimo_texto) }, papel };
 }
 
 function resposta(e: unknown) {
@@ -87,7 +88,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/admin/atend
     const pessoas = (equipe.data ?? []).map((p) => ({ user_id: p.user_id as string, nome: (p.nome as string) || "Sem nome", setores: setoresDe(p.role as string, p.setores as string[] | null) }));
     return NextResponse.json({
       conversa: c, papel, eu: a!.userId, configurado: contatoSocial(c.telefone) ? mensagensSociaisConfiguradas() : whatsappConfigurado(),
-      mensagens: (msgs.data ?? []).reverse(), eventos: (evs.data ?? []).reverse(),
+      mensagens: (msgs.data ?? []).reverse().map((m) => ({ ...m, texto: textoSemEnderecoDoAnexo(m.texto) })), eventos: (evs.data ?? []).reverse(),
       equipe: pessoas,
       respostas: (respostas.data ?? []).filter((r) => !r.setor || r.setor === c.setor),
       oportunidade: opp.data, crm_item: item.data, perfil: contato, pipelines,
@@ -357,7 +358,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
           admin.from("atendimento_eventos").select("texto, created_at").eq("conversa_id", c.id).eq("acao", "nota").order("created_at", { ascending: false }).limit(20),
         ]);
         const linhas: LinhaConversa[] = [
-          ...(msgs.data ?? []).map((m) => ({ de: m.direcao === "entrada" ? "cliente" as const : "equipe" as const, texto: String(m.texto ?? ""), quando: m.created_at as string })),
+          ...(msgs.data ?? []).map((m) => ({ de: m.direcao === "entrada" ? "cliente" as const : "equipe" as const, texto: textoSemEnderecoDoAnexo(m.texto) ?? "", quando: m.created_at as string })),
           ...(notas.data ?? []).map((n) => ({ de: "nota" as const, texto: String(n.texto ?? ""), quando: n.created_at as string })),
         ].filter((l) => l.texto).sort((x, y) => x.quando.localeCompare(y.quando));
         if (!linhas.length) throw new Erro("A conversa ainda não tem mensagens para o copiloto ler.");
