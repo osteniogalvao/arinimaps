@@ -54,15 +54,43 @@ function resposta(e: unknown) {
   return NextResponse.json({ error: "Falha inesperada." }, { status: 500 });
 }
 
-export async function GET(_request: Request, ctx: RouteContext<"/api/admin/atendimento/[id]">) {
+const PAGINA = 300;
+const CABECALHOS_PRIVADOS = { headers: { "Cache-Control": "private, no-store" } };
+const DATA_CURSOR = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/;
+const UUID_CURSOR = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+async function mensagensDaConversa(conversa: string, cursor: string | null) {
+  let consulta = supabaseAdmin().from("whatsapp_mensagens").select("id, direcao, tipo, texto, status, erro, enviado_por, created_at")
+    .eq("conversa_id", conversa).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(PAGINA + 1);
+  if (cursor !== null) {
+    const [fila, data, id, ...extras] = cursor.split("|");
+    if (fila !== conversa || extras.length || !UUID_CURSOR.test(id ?? "") || !DATA_CURSOR.test(data ?? "") ||
+        !Number.isFinite(Date.parse(data)) || !new Date(data.slice(0, 10)).toISOString().startsWith(data.slice(0, 10))) {
+      throw new Erro("Cursor de mensagens inválido.", 400);
+    }
+    consulta = consulta.or(`created_at.lt.${data},and(created_at.eq.${data},id.lt.${id})`);
+  }
+  const { data, error } = await consulta;
+  if (error) throw new Erro("Não foi possível carregar as mensagens.", 503);
+  const linhas = data ?? [];
+  const pagina = linhas.slice(0, PAGINA);
+  const ultima = pagina.at(-1);
+  return {
+    mensagens: pagina.reverse().map((m) => ({ ...m, texto: textoSemEnderecoDoAnexo(m.texto) })),
+    cursor_anterior: linhas.length > PAGINA && ultima ? [conversa, ultima.created_at, ultima.id].join("|") : null,
+  };
+}
+
+export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendimento/[id]">) {
   try {
     const a = await ator();
     const { id } = await ctx.params;
     const { c, papel } = await carregar(id, a);
+    const cursor = new URL(request.url).searchParams.get("antes");
+    if (cursor !== null) return NextResponse.json(await mensagensDaConversa(c.id, cursor), CABECALHOS_PRIVADOS);
     const admin = supabaseAdmin();
     const [msgs, evs, equipe, respostas, opp, item, perfil] = await Promise.all([
-      admin.from("whatsapp_mensagens").select("id, direcao, tipo, texto, status, erro, enviado_por, created_at")
-        .eq("conversa_id", c.id).order("created_at", { ascending: false }).limit(300),
+      mensagensDaConversa(c.id, null),
       admin.from("atendimento_eventos").select("id, acao, de_setor, para_setor, de_user, para_user, texto, autor, created_at")
         .eq("conversa_id", c.id).order("created_at", { ascending: false }).limit(200),
       admin.from("profiles").select("user_id, nome, role, setores").in("role", ["admin_central", "analista_arini"]).eq("ativo", true).order("nome"),
@@ -88,7 +116,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/admin/atend
     const pessoas = (equipe.data ?? []).map((p) => ({ user_id: p.user_id as string, nome: (p.nome as string) || "Sem nome", setores: setoresDe(p.role as string, p.setores as string[] | null) }));
     return NextResponse.json({
       conversa: c, papel, eu: a!.userId, configurado: contatoSocial(c.telefone) ? mensagensSociaisConfiguradas() : whatsappConfigurado(),
-      mensagens: (msgs.data ?? []).reverse().map((m) => ({ ...m, texto: textoSemEnderecoDoAnexo(m.texto) })), eventos: (evs.data ?? []).reverse(),
+      ...msgs, eventos: (evs.data ?? []).reverse(),
       equipe: pessoas,
       respostas: (respostas.data ?? []).filter((r) => !r.setor || r.setor === c.setor),
       oportunidade: opp.data, crm_item: item.data, perfil: contato, pipelines,
@@ -96,7 +124,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/admin/atend
       pode: { triar: podeTriar(papel), lead: temSetor(a, "comercial", "diretoria") },
       contato: { notas: notasContato.data ?? [], bloqueado: bloqueio.data ?? null, recursos0185: !notasContato.error },
       atendente: meuAtendente.data ?? null, ia: iaConfigurada(), etiquetas_catalogo: catalogo.data ?? [],
-    }, { headers: { "Cache-Control": "private, no-store" } });
+    }, CABECALHOS_PRIVADOS);
   } catch (e) {
     return resposta(e);
   }

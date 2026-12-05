@@ -2,16 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlarmClock, AlarmClockOff, ArrowLeft, Ban, Bell, BellOff, Check, ChevronRight, Hand, Lock, Mail, Mic, PanelRight, Paperclip, Search, Send, Smile, Sparkles, Square, Trash2, Users, X, Zap } from "lucide-react";
 import type { Macro } from "@/lib/atendimento-macros";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
 import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, STATUS_LABEL } from "@/lib/atendimento-rotulos";
+import { compararRegistros, unirMensagens } from "@/lib/atendimento-historico";
 
 type Msg = { id: string; direcao: "entrada" | "saida"; tipo: string; texto: string | null; status: string | null; erro: string | null; enviado_por: string | null; created_at: string };
 type Ev = { id: string; acao: string; de_setor: string | null; para_setor: string | null; de_user: string | null; para_user: string | null; texto: string | null; autor: string | null; created_at: string };
 type Pessoa = { user_id: string; nome: string; setores: string[] };
-type Dados = {
+type PaginaMensagens = { mensagens: Msg[]; cursor_anterior: string | null };
+type Dados = PaginaMensagens & {
   conversa: {
     id: string; codigo: string; telefone: string; nome: string | null; perfil_tipo: string | null; setor: string | null; responsavel: string | null;
     status: string; etiquetas: string[]; opportunity_id: string | null; crm_item_id: string | null; created_at: string;
@@ -19,7 +21,7 @@ type Dados = {
     prioridade?: string; participantes?: string[]; silenciada_por?: string[];
   };
   papel: string; eu: string; configurado: boolean;
-  mensagens: Msg[]; eventos: Ev[]; equipe: Pessoa[];
+  eventos: Ev[]; equipe: Pessoa[];
   respostas: { id: string; atalho: string; titulo: string; texto: string }[];
   oportunidade: { id: string; codigo: string; etapa: string } | null;
   crm_item: { id: string; codigo: string; titulo: string; status: string } | null;
@@ -66,8 +68,14 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
   const [lead, setLead] = useState({ codigo: "", rodizio: true });
   const [crm, setCrm] = useState({ pipeline: "", titulo: "" });
   const [etiquetas, setEtiquetas] = useState("");
-  const fim = useRef<HTMLDivElement>(null);
-  const qtdAnterior = useRef(0);
+  const lista = useRef<HTMLDivElement>(null);
+  const noFim = useRef(true);
+  const ancora = useRef<{ elemento: HTMLElement; topo: number } | null>(null);
+  const consultaAtual = useRef(0);
+  const dadosAtuais = useRef<Dados | null>(null);
+  const paginaEmCurso = useRef(false);
+  const [buscandoAnteriores, setBuscandoAnteriores] = useState(false);
+  const [erroAnteriores, setErroAnteriores] = useState("");
   // buscar na conversa, anexar arquivo e gravar áudio (auditoria 01/12/2026: o CRM da Arini Negócios tinha)
   const [busca, setBusca] = useState<string | null>(null);
   const arquivoRef = useRef<HTMLInputElement>(null);
@@ -81,21 +89,83 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
   const [emojis, setEmojis] = useState(false);
   const [notaContato, setNotaContato] = useState("");
 
-  const carregar = useCallback(async () => {
-    const r = await fetch(`/api/admin/atendimento/${id}`).catch(() => null);
-    if (!r) return;
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { setErroCarga(j.error ?? "Não foi possível abrir a conversa."); return; }
-    setErroCarga(""); setD(j);
+  const lerPagina = useCallback(async (antes: string): Promise<PaginaMensagens> => {
+    const r = await fetch(`/api/admin/atendimento/${id}?${new URLSearchParams({ antes })}`, { cache: "no-store" });
+    const j = await r.json();
+    if (!r.ok) {
+      if (r.status === 403 || r.status === 404) {
+        consultaAtual.current++;
+        setD(null); setErroCarga(j.error ?? "Conversa indisponível.");
+      }
+      throw new Error(j.error ?? "Não foi possível carregar as mensagens anteriores.");
+    }
+    return j;
   }, [id]);
+
+  const carregar = useCallback(async () => {
+    const consulta = ++consultaAtual.current;
+    try {
+      const r = await fetch(`/api/admin/atendimento/${id}`, { cache: "no-store" });
+      const j = await r.json();
+      if (consulta !== consultaAtual.current) return;
+      if (!r.ok) {
+        if (r.status === 403 || r.status === 404 || !dadosAtuais.current) {
+          setD(null); setErroCarga(j.error ?? "Não foi possível abrir a conversa.");
+        }
+        return;
+      }
+      const dados: Dados = j;
+      const ultima = dadosAtuais.current?.mensagens.at(-1);
+      let pagina: PaginaMensagens = dados;
+      let mensagens = dados.mensagens;
+      // Se chegaram mais de 300 desde a última leitura, busque as páginas intermediárias.
+      while (ultima && pagina.cursor_anterior && pagina.mensagens.length && compararRegistros(pagina.mensagens[0], ultima) > 0) {
+        pagina = await lerPagina(pagina.cursor_anterior);
+        if (consulta !== consultaAtual.current) return;
+        mensagens = unirMensagens(pagina.mensagens, mensagens);
+      }
+      setErroCarga("");
+      setD((anterior) => anterior?.mensagens.length ? {
+        ...dados, mensagens: unirMensagens(anterior.mensagens, mensagens), cursor_anterior: anterior.cursor_anterior,
+      } : dados);
+    } catch { if (consulta === consultaAtual.current && !dadosAtuais.current) setErroCarga("Não foi possível abrir a conversa."); }
+  }, [id, lerPagina]);
+
   useEffect(() => {
-    void carregar();
-    const t = setInterval(carregar, 8_000);
-    return () => clearInterval(t);
+    let ativo = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function acompanhar() {
+      await carregar();
+      if (ativo) timer = setTimeout(acompanhar, 8_000);
+    }
+    void acompanhar();
+    return () => { ativo = false; clearTimeout(timer); consultaAtual.current++; };
   }, [carregar]);
-  useEffect(() => {
-    const n = (d?.mensagens.length ?? 0) + (d?.eventos.length ?? 0);
-    if (n !== qtdAnterior.current) { fim.current?.scrollIntoView({ block: "end" }); qtdAnterior.current = n; }
+
+  async function carregarAnteriores() {
+    if (!d?.cursor_anterior || paginaEmCurso.current) return;
+    paginaEmCurso.current = true;
+    setBuscandoAnteriores(true); setErroAnteriores("");
+    try {
+      const pagina = await lerPagina(d.cursor_anterior);
+      const caixa = lista.current;
+      if (!caixa) return;
+      const limite = caixa.getBoundingClientRect().top;
+      const visivel = [...caixa.querySelectorAll<HTMLElement>("[data-registro]")].find((el) => el.getBoundingClientRect().bottom > limite);
+      if (visivel) ancora.current = { elemento: visivel, topo: visivel.getBoundingClientRect().top };
+      setD((atual) => atual && { ...atual, mensagens: unirMensagens(pagina.mensagens, atual.mensagens), cursor_anterior: pagina.cursor_anterior });
+    } catch (e) { setErroAnteriores(e instanceof Error ? e.message : "Não foi possível carregar as mensagens anteriores."); }
+    finally { paginaEmCurso.current = false; setBuscandoAnteriores(false); }
+  }
+
+  useLayoutEffect(() => {
+    dadosAtuais.current = d;
+    const caixa = lista.current;
+    if (!caixa) return;
+    const anterior = ancora.current;
+    if (anterior && caixa.contains(anterior.elemento)) caixa.scrollTop += anterior.elemento.getBoundingClientRect().top - anterior.topo;
+    else if (noFim.current) caixa.scrollTop = caixa.scrollHeight;
+    ancora.current = null;
   }, [d]);
 
   const nomeDe = useMemo(() => new Map((d?.equipe ?? []).map((p) => [p.user_id, p.nome])), [d]);
@@ -106,7 +176,7 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
     ];
     const termo = (busca ?? "").trim().toLowerCase();
     const filtrados = termo ? itens.filter((i) => (i.v.texto ?? "").toLowerCase().includes(termo)) : itens;
-    return filtrados.sort((x, y) => x.v.created_at.localeCompare(y.v.created_at));
+    return filtrados.sort((x, y) => compararRegistros(x.v, y.v));
   }, [d, busca]);
   const sugestoes = useMemo(() => {
     if (!d || !texto.startsWith("/")) return [];
@@ -434,9 +504,18 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
           <button type="button" onClick={() => setBusca("")} className="inline-flex items-center gap-1 text-xs text-texto-2 hover:text-texto"><Search className="size-3.5" /> Buscar nesta conversa</button>
         </div>
       )}
-      <div className="max-h-[62vh] min-h-[360px] flex-1 space-y-2 overflow-y-auto bg-superficie-2/50 p-4">
+      <div ref={lista} onScroll={(ev) => {
+        const el = ev.currentTarget;
+        noFim.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      }} className="max-h-[62vh] min-h-[360px] flex-1 space-y-2 overflow-y-auto bg-superficie-2/50 p-4">
+        {d.cursor_anterior && <div className="text-center">
+          <button type="button" disabled={buscandoAnteriores} onClick={carregarAnteriores} className="btn-contorno px-3 py-1 text-xs">
+            {buscandoAnteriores ? "Carregando…" : "Carregar mensagens anteriores"}
+          </button>
+          {erroAnteriores && <p role="alert" className="mt-1 text-xs text-critico">{erroAnteriores}</p>}
+        </div>}
         {linha.map((i) => i.t === "m" ? (
-          <div key={"m" + i.v.id} className={"max-w-[80%] rounded-xl px-3 py-2 text-sm " + (i.v.direcao === "saida" ? "ml-auto rounded-br-sm bg-verde text-white" : "mr-auto rounded-bl-sm border border-linha bg-superficie text-texto")}>
+          <div data-registro key={"m" + i.v.id} className={"max-w-[80%] rounded-xl px-3 py-2 text-sm " + (i.v.direcao === "saida" ? "ml-auto rounded-br-sm bg-verde text-white" : "mr-auto rounded-bl-sm border border-linha bg-superficie text-texto")}>
             {i.v.status === "apagada" ? <p className="italic opacity-80">Mensagem apagada</p> : <>
               <MidiaRecebida m={i.v} />
               {i.v.texto && !(MIDIA.includes(i.v.tipo) && i.v.texto === `[${i.v.tipo}]`) && <p className="whitespace-pre-wrap">{i.v.texto}</p>}
@@ -455,12 +534,12 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
             </p>
           </div>
         ) : i.v.acao === "nota" ? (
-          <div key={"e" + i.v.id} className="mx-auto max-w-[85%] rounded-xl border border-ouro/50 bg-ouro/10 px-3 py-2 text-sm">
+          <div data-registro key={"e" + i.v.id} className="mx-auto max-w-[85%] rounded-xl border border-ouro/50 bg-ouro/10 px-3 py-2 text-sm">
             <p className="flex items-center gap-1 text-[11px] font-semibold text-texto-2"><Lock className="size-3" /> Nota interna · {i.v.autor ? nomeDe.get(i.v.autor) ?? "equipe" : ""} · {hora(i.v.created_at)}</p>
             <p className="whitespace-pre-wrap text-texto">{i.v.texto}</p>
           </div>
         ) : (
-          <p key={"e" + i.v.id} className="text-center text-[11px] text-texto-2">
+          <p data-registro key={"e" + i.v.id} className="text-center text-[11px] text-texto-2">
             {ACAO[i.v.acao] ?? i.v.acao}
             {(i.v.para_setor !== i.v.de_setor || ["triagem", "transferencia"].includes(i.v.acao)) && (i.v.de_setor || i.v.para_setor) ? `: ${nomeSetor(i.v.de_setor)} → ${nomeSetor(i.v.para_setor)}` : ""}
             {i.v.para_user && i.v.acao !== "assumir" ? ` (para ${nomeDe.get(i.v.para_user) ?? "alguém"})` : ""}
@@ -469,7 +548,6 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
           </p>
         ))}
         {!linha.length && <p className="text-sm text-texto-2">Nenhuma mensagem ainda.</p>}
-        <div ref={fim} />
       </div>
 
       {/* resposta */}

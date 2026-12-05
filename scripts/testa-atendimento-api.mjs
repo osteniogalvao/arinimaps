@@ -22,11 +22,20 @@ function ambiente() {
     atendimento_contato_notas:[],atendimento_bloqueados:[],atendimento_atendentes:[],atendimento_etiquetas:[]};
   let ator={userId:dono,ehArini:true,setores:setores.SETOR_IDS};const envios=[],avisos=[];
   const db={from(tabela){assert.ok(Object.hasOwn(tab,tabela),tabela);let op="select",dados;const filtros=[];
+    const ordens = []; let limite = Infinity, anteriores = null;
     const exec=(single=false)=>{let linhas=tab[tabela].filter(r=>filtros.every(([k,v])=>Array.isArray(v)?v.includes(r[k]):r[k]===v));
+      if (anteriores) linhas = linhas.filter((r) => r.created_at < anteriores.data || (r.created_at === anteriores.data && r.id < anteriores.id));
+      for (const [campo, asc] of [...ordens].reverse()) linhas.sort((a,b) => (asc ? 1 : -1) * String(a[campo]).localeCompare(String(b[campo])));
+      linhas = linhas.slice(0, limite);
       if(op==="insert"){const r={id:randomUUID(),codigo:"CRM-QA",...dados};tab[tabela].push(r);linhas=[r];}
       if(op==="update") for(const r of linhas)Object.assign(r,dados);
       return {data:structuredClone(single?linhas[0]??null:linhas),error:null};};
-    const q={select(colunas){if(tabela==='profiles')assert.ok(!colunas.split(',').some(x=>x.trim()==='email'),'email pertence a Auth');return q;},eq(k,v){filtros.push([k,v]);return q;},in(k,v){filtros.push([k,v]);return q;},limit(){return q;},order(){return q;},insert(v){op="insert";dados=v;return q;},update(v){op="update";dados=v;return q;},maybeSingle:async()=>exec(true),single:async()=>exec(true),then(ok,no){return Promise.resolve().then(()=>exec()).then(ok,no);}};return q;}};
+    const q={select(colunas){if(tabela==='profiles')assert.ok(!colunas.split(',').some(x=>x.trim()==='email'),'email pertence a Auth');return q;},eq(k,v){filtros.push([k,v]);return q;},in(k,v){filtros.push([k,v]);return q;},
+      or(filtro) {
+        const m = /^created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([0-9a-f-]+)\)$/.exec(filtro);
+        assert.ok(m); assert.equal(m[1], m[2]); anteriores = { data: m[1], id: m[3] }; return q;
+      },
+      limit(n){limite=n;return q;},order(k,{ascending=true}={}){ordens.push([k,ascending]);return q;},insert(v){op="insert";dados=v;return q;},update(v){op="update";dados=v;return q;},maybeSingle:async()=>exec(true),single:async()=>exec(true),then(ok,no){return Promise.resolve().then(()=>exec()).then(ok,no);}};return q;}};
   db.auth={admin:{getUserById:async()=>({data:{user:{email:'contato.sintetico@example.invalid'}}})}};
   // A implementação e atomicidade desta RPC são exercitadas no teste SQL separado.
   db.rpc=async(fn,args)=>{
@@ -48,10 +57,58 @@ function ambiente() {
     depsMidia: { ...deps, "@/lib/atendimento": atendimento },
     sair() { ator = null; },
     como(userId, lista, somenteLeitura = false) { ator = { userId, ehArini: true, setores: lista, somenteLeitura }; },
-    get: () => api.GET(new Request(url), contexto),
+    get: (antes) => api.GET(new Request(antes === undefined ? url : url + "?" + new URLSearchParams({ antes })), contexto),
     post: (b) => api.POST(new Request(url, { method: "POST", body: JSON.stringify(b) }), contexto),
   };
 }
+
+test("622 mensagens com horários empatados paginam em ordem estável, sem perder anexos nem misturar conversas", async () => {
+  const a = ambiente();
+  const dados = Array.from({ length: 622 }, (_, i) => ({
+    id: "00000000-0000-4000-8000-" + String(i).padStart(12, "0"),
+    conversa_id: a.c.id, created_at: i < 330 ? "2026-12-01T12:00:00.123456+00:00" : "2026-12-01T12:00:00.123457+00:00",
+    texto: i ? "Mensagem" : "[document] " + origemSintetica + "/simulado",
+  }));
+  a.tab.whatsapp_mensagens.push(...dados.slice().reverse(), { ...dados[0], id: randomUUID(), conversa_id: randomUUID(), texto: "outra conversa" });
+  const recente = await (await a.get()).json();
+  assert.equal(recente.mensagens.length, 300);
+  a.tab.whatsapp_mensagens.push({ ...dados.at(-1), id: randomUUID(), created_at: "2026-12-02T12:00:00Z" });
+  const meio = await (await a.get(recente.cursor_anterior)).json();
+  const inicio = await (await a.get(meio.cursor_anterior)).json();
+  assert.equal(meio.mensagens.length, 300);
+  assert.equal(inicio.mensagens.length, 22);
+  assert.equal(inicio.cursor_anterior, null);
+  assert.equal(inicio.mensagens[0].texto, "[document]");
+  assert.deepEqual([...inicio.mensagens, ...meio.mensagens, ...recente.mensagens].map((m) => m.id), dados.map((m) => m.id));
+  assert.deepEqual((await (await a.get(recente.cursor_anterior)).json()).mensagens, meio.mensagens);
+});
+
+test("Cursor exige a mesma conversa, horário e UUID válidos e acesso atual à fila", async () => {
+  const a = ambiente();
+  const data = "2026-12-01T12:00:00.123456Z", id = randomUUID();
+  for (const cursor of ["", [randomUUID(), data, id].join("|"), [a.c.id, "2026-02-31T12:00:00Z", id].join("|"),
+    [a.c.id, data, "inválido"].join("|"), [a.c.id, data, id, "extra"].join("|")]) {
+    assert.equal((await a.get(cursor)).status, 400);
+  }
+  a.c.setor = "comercial";
+  a.como(a.juridico, ["juridico"]);
+  const cursor = [a.c.id, data, id].join("|");
+  assert.equal((await a.get(cursor)).status, 403);
+  a.sair();
+  assert.equal((await a.get(cursor)).status, 403);
+});
+
+test("Junção das páginas com a atualização automática conserva as antigas, incorpora o status novo e não duplica UUID", () => {
+  const { unirMensagens } = carregar("lib/atendimento-historico.ts");
+  const antiga = { id: "b", created_at: "2026-12-01T00:00:00.123000Z" };
+  const meio = { id: "a", created_at: "2026-12-01T00:00:00.123001Z", status: "entregue" };
+  const nova = { id: "b2", created_at: meio.created_at };
+  const atualizada = { ...meio, status: "lida" };
+  const antes = unirMensagens([antiga, meio], [atualizada, nova]);
+  const depois = unirMensagens([antiga, meio], unirMensagens([meio], [atualizada, nova]));
+  assert.deepEqual(antes, [antiga, atualizada, nova]);
+  assert.deepEqual(depois, antes);
+});
 
 function cenarioDoAnexo({ waId = null, temCopia = false, provedor = "evolution" } = {}) {
   const a = ambiente();
