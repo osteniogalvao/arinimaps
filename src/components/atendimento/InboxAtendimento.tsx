@@ -14,9 +14,10 @@ export type Caixa = { id: string; rotulo: string; total?: number; naoLidas?: num
  */
 export type Filtros = { situacao: string; prioridade: string; etiqueta: string; naoLidas: boolean; ordem: string };
 
-export default function InboxAtendimento({ papel, triagem, diretoria, caixas, caixa, busca, filtros, etiquetas, conversas, nomes, aberta, perfil }: {
+export default function InboxAtendimento({ papel, triagem, diretoria, caixas, caixa, busca, filtros, etiquetas, conversas, nomes, aberta, perfil, pagina, paginas, total }: {
   papel: string; triagem: boolean; diretoria: boolean; caixas: Caixa[]; caixa: string; busca: string;
   filtros: Filtros; etiquetas: string[]; conversas: Conversa[]; nomes: Record<string, string>; aberta: string | null;
+  pagina: number; paginas: number; total: number;
   /** undefined = migration 0185 ainda não rodada */
   perfil: { disponibilidade: string; assinatura: string | null; assinar: boolean } | null | undefined;
 }) {
@@ -24,6 +25,7 @@ export default function InboxAtendimento({ papel, triagem, diretoria, caixas, ca
   const base: Record<string, string> = Object.fromEntries(Object.entries({
     caixa, q: busca, situacao: filtros.situacao, prioridade: filtros.prioridade, etiqueta: filtros.etiqueta,
     nao_lidas: filtros.naoLidas ? "1" : "", ordem: filtros.ordem === "recentes" ? "" : filtros.ordem,
+    pagina: pagina > 1 ? String(pagina) : "",
   }).filter(([, v]) => v));
   const link = (extra: Record<string, string>) => "?" + new URLSearchParams({ ...base, ...extra }).toString();
   const caixaAtual = caixas.find((c) => c.id === caixa);
@@ -44,7 +46,7 @@ export default function InboxAtendimento({ papel, triagem, diretoria, caixas, ca
           <div className="space-y-2 border-b border-linha p-3">
             <p className="flex items-center justify-between font-semibold text-texto">
               <span className="truncate">{caixaAtual?.rotulo ?? "Conversas"}</span>
-              <span className="rounded-full bg-superficie-2 px-2 text-xs tabular-nums text-texto-2">{conversas.length}</span>
+              <span className="rounded-full bg-superficie-2 px-2 text-xs tabular-nums text-texto-2">{total}</span>
             </p>
             <form className="space-y-2">
               <input type="hidden" name="caixa" value={caixa} />
@@ -78,7 +80,14 @@ export default function InboxAtendimento({ papel, triagem, diretoria, caixas, ca
               </details>
             </form>
           </div>
-          <ListaConversas conversas={conversas} nomes={nomes} aberta={aberta} link={base} />
+          <ListaConversas key={JSON.stringify(base)} conversas={conversas} nomes={nomes} aberta={aberta} link={base} />
+          {paginas > 1 && (
+            <nav aria-label="Páginas de conversas" className="flex items-center justify-between gap-2 border-t border-linha p-3 text-xs">
+              {pagina > 1 && <Link href={link({ pagina: String(pagina - 1) })} className="font-semibold text-verde">Anterior</Link>}
+              <span className="mx-auto text-texto-2">Página {pagina} de {paginas}</span>
+              {pagina < paginas && <Link href={link({ pagina: String(pagina + 1) })} className="font-semibold text-verde">Próxima</Link>}
+            </nav>
+          )}
         </aside>
 
         {/* conversa */}

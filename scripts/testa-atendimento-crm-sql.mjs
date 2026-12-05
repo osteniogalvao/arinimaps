@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 const url=process.env.ARINI_TESTE_CARTEIRA_DB;
 const ler=p=>readFileSync(new URL("../supabase/migrations/"+p,import.meta.url),"utf8");
-test("Atendimento abre CRM de forma atômica, concorrente, autorizada e com uma notificação",{skip:!url},async()=>{
+test("Atendimento abre CRM de forma atômica, concorrente, autorizada e com uma notificação",{skip:!url},async(t)=>{
   assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(url).hostname));
   const servidor=new pg.Client({connectionString:url});await servidor.connect();
   const nome="arini_test_"+randomUUID().replaceAll("-","");await servidor.query("create database "+nome);
@@ -49,6 +49,25 @@ test("Atendimento abre CRM de forma atômica, concorrente, autorizada e com uma 
     assert.equal((await uma("select crm_item_id from atendimento_conversas where id=$1",[segundo])).crm_item_id,null);
     for(const tabela of ["crm_itens","crm_item_eventos","avisos"])assert.equal(Number((await uma("select count(*) n from "+tabela)).n),1,tabela);
     assert.equal((await uma("select has_function_privilege('authenticated','fn_atendimento_abrir_crm(uuid,uuid,uuid,text)','execute') permitido")).permitido,false);
+    await t.test("A fila filtra e ordena antes de paginar e exige o papel do servidor", async () => {
+      await q(`alter table atendimento_conversas add status text default 'aberta', add ari_ativa_em timestamptz,
+        add menu_enviado_em timestamptz, add menu_respondido_em timestamptz, add adiada_ate timestamptz,
+        add adiada_em timestamptz, add ultima_entrada_em timestamptz, add prioridade text, add nao_lidas integer`);
+      await q(ler("0193_paginacao_filas_atendimento.sql"));
+      await q(`insert into atendimento_conversas(codigo, menu_enviado_em, adiada_ate, adiada_em, ultima_entrada_em, prioridade, nao_lidas)
+        values ('QA-MENU', now(), null, null, null, 'normal', 0),
+               ('QA-ADIA', null, now()+interval '1 day', now()-interval '1 hour', null, 'baixa', 0),
+               ('QA-VOLTA', null, now()+interval '1 day', now()-interval '1 hour', now(), 'urgente', 2)`);
+      const lista = await q(`select codigo,automatica,adiada,tem_nao_lidas from atendimento_fila_consulta
+        where codigo in ('QA-MENU','QA-ADIA','QA-VOLTA') order by ordem_prioridade`);
+      assert.deepEqual(lista.rows.map(r => Object.values(r)), [
+        ["QA-VOLTA", false, false, true], ["QA-MENU", true, false, false], ["QA-ADIA", false, true, false],
+      ]);
+      for (const role of ["anon", "authenticated", "service_role"]) {
+        const r = await uma("select has_table_privilege($1,'public.atendimento_fila_consulta','select') as pode", [role]);
+        assert.equal(r.pode, role === "service_role");
+      }
+    });
   }finally{await db.end();await servidor.query("drop database "+nome+" with(force)");await servidor.end();}
 });
 

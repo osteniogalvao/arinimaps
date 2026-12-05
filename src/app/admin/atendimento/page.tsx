@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { ator, temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
-import { estaAdiada, falta0156, naAutomatica, papelAtendimento, podeVer, type Conversa } from "@/lib/atendimento";
+import { falta0156, papelAtendimento, podeVer, type Conversa } from "@/lib/atendimento";
 import { textoSemEnderecoDoAnexo } from "@/lib/atendimento-anexos-legado";
 import { caixasDoAtendimento } from "@/lib/atendimento-caixas";
 import InboxAtendimento from "@/components/atendimento/InboxAtendimento";
@@ -45,29 +45,46 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
     ordem: ["antigas", "prioridade", "nao_lidas"].includes(texto(q.ordem)) ? texto(q.ordem) : "recentes",
   };
 
-  let consulta = admin.from("atendimento_conversas").select("*");
+  const tamanho = 150;
+  const solicitada = typeof q.pagina === "string" && /^[1-9]\d{0,5}$/.test(q.pagina) ? Number(q.pagina) : 1;
+  let consulta = admin.from("atendimento_fila_consulta").select("*", { count: "exact" });
+  if (!triagem) {
+    consulta = a.setores.length
+      ? consulta.or(`responsavel.eq.${a.userId},setor.in.(${a.setores.join(",")})`)
+      : consulta.eq("responsavel", a.userId);
+  }
   if (caixa === "resolvidas") consulta = consulta.eq("status", "resolvida");
   else consulta = consulta.neq("status", "resolvida");
   if (caixa === "minhas") consulta = consulta.eq("responsavel", a.userId);
-  else if (caixa === "central" || caixa === "automatico") consulta = consulta.is("setor", null).is("responsavel", null);
+  else if (caixa === "central" || caixa === "automatico") consulta = consulta.is("setor", null).is("responsavel", null).eq("automatica", caixa === "automatico");
   else if (caixa.startsWith("setor:")) consulta = consulta.eq("setor", caixa.slice(6));
+  if (caixa !== "resolvidas") consulta = consulta.eq("adiada", caixa === "adiadas");
   if (busca) {
     const digitos = busca.replace(/\D/g, "");
-    const termo = busca.replace(/[%_,()]/g, " ");
-    consulta = digitos.length >= 4 ? consulta.ilike("telefone", `%${digitos}%`) : consulta.or(`nome.ilike.%${termo}%,codigo.ilike.%${termo}%`);
+    const termo = busca.replace(/[^\p{L}\p{N}\s-]/gu, " ").trim();
+    if (termo) {
+      const campos = [`nome.ilike.%${termo}%`, `codigo.ilike.%${termo}%`];
+      if (digitos.length >= 4) campos.push(`telefone.ilike.%${digitos}%`);
+      consulta = consulta.or(campos.join(","));
+    }
   }
   if (filtros.situacao) consulta = consulta.eq("status", filtros.situacao);
   if (filtros.prioridade) consulta = consulta.eq("prioridade", filtros.prioridade);
   if (filtros.etiqueta) consulta = consulta.contains("etiquetas", [filtros.etiqueta]);
   if (filtros.naoLidas) consulta = consulta.gt("nao_lidas", 0);
-  const { data: lista } = await consulta.order("ultima_mensagem_em", { ascending: filtros.ordem === "antigas" }).limit(150);
-  const PESO: Record<string, number> = { urgente: 0, alta: 1, normal: 2, baixa: 3 };
+  if (filtros.ordem === "prioridade") consulta = consulta.order("ordem_prioridade");
+  if (filtros.ordem === "nao_lidas") consulta = consulta.order("tem_nao_lidas", { ascending: false });
+  const ordenada = consulta.order("ultima_mensagem_em", { ascending: filtros.ordem === "antigas" }).order("id");
+  const inicio = (solicitada - 1) * tamanho;
+  const { data: lista, count, error: falha } = await ordenada.range(inicio, inicio + tamanho - 1);
+  if (falha && !(solicitada > 1 && falha.code === "PGRST103")) throw new Error("Falha ao consultar a caixa de atendimento.");
+  if (solicitada > 1 && !lista?.length) {
+    const parametros = new URLSearchParams();
+    for (const [chave, valor] of Object.entries(q)) if (typeof valor === "string" && chave !== "pagina") parametros.set(chave, valor);
+    redirect(`?${parametros}`);
+  }
   const conversas = ((lista ?? []) as Conversa[]).filter((c) => podeVer(a, papel, c))
-    .filter((c) => caixa === "central" ? !naAutomatica(c) : caixa === "automatico" ? naAutomatica(c) : true)
-    .filter((c) => caixa === "resolvidas" ? true : caixa === "adiadas" ? estaAdiada(c) : !estaAdiada(c))
-    .map((c) => ({ ...c, ultimo_texto: textoSemEnderecoDoAnexo(c.ultimo_texto) }))
-    .sort((x, y) => filtros.ordem === "prioridade" ? (PESO[x.prioridade ?? "normal"] ?? 2) - (PESO[y.prioridade ?? "normal"] ?? 2)
-      : filtros.ordem === "nao_lidas" ? Number(!!y.nao_lidas) - Number(!!x.nao_lidas) : 0);
+    .map((c) => ({ ...c, ultimo_texto: textoSemEnderecoDoAnexo(c.ultimo_texto) }));
   // etiquetas para o filtro: catálogo (0185) mais as que estão em uso
   const { data: catalogo } = await admin.from("atendimento_etiquetas").select("nome").order("nome");
   const emUso = new Set<string>([...(catalogo ?? []).map((e) => e.nome as string), ...conversas.flatMap((c) => c.etiquetas ?? [])]);
@@ -80,6 +97,7 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
 
   return (
     <InboxAtendimento papel={papel} triagem={triagem} diretoria={temSetor(a, "diretoria")} caixas={caixas} caixa={caixa}
+      pagina={solicitada} paginas={Math.ceil((count ?? 0) / tamanho)} total={count ?? conversas.length}
       busca={busca} filtros={filtros} etiquetas={[...emUso].sort()} conversas={conversas} nomes={Object.fromEntries(nomeDe)} aberta={aberta} perfil={sem0185 ? undefined : meuPerfil} />
   );
 }
