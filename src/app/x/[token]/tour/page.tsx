@@ -36,5 +36,5 @@ export default async function TourDoLink({ params }: { params: Promise<{ token: 
     centroid={{ lng: (limites[0] + limites[2]) / 2, lat: (limites[1] + limites[3]) / 2 }}
     areaLabel={area.area} valor={null} tipo="consulta" municipio={null} pois={[]} camadas={camadas} medir={false}
     consulta={{ voltar: "/", limites, rotulo: "Conhecer a Arini", car: camadas ? area.car : undefined,
-      ambienteUrl: `/api/links-exclusivos/${token}/ambiente` }} />;
+      ambienteUrl: `/x/${token}/ambiente` }} />;
 }

@@ -18,7 +18,7 @@ const FONTE = "car-ambiental-imovel";
  * ambiental com APP, reserva e o resto em hectares e % do imóvel.
  */
 export default function AmbienteCar({ cod, mapa, tour = false, quadro = false, areaHa, url }: { cod: string; mapa: Mapa | null; tour?: boolean; quadro?: boolean; areaHa?: number | null;
-  /** outra rota para os temas (tour do link exclusivo, sem conta: /api/links-exclusivos/<token>/ambiente) */
+  /** Rota dentro do caminho do passe, usada no tour do link exclusivo sem conta. */
   url?: string }) {
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState("");
