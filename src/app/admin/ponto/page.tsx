@@ -57,15 +57,17 @@ export default async function Ponto({ searchParams }: PageProps<"/admin/ponto">)
   const saldo = dias.reduce((s, d) => s + d.saldo, 0);
   const meses = [0, 1, 2].map((i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); return d.toISOString().slice(0, 7); });
 
+  const gestor = (user.setores_gestor ?? []).some((s) => s !== "diretoria");
   return (
     <div className="max-w-5xl space-y-8">
       <CabecalhoPagina eyebrow="Equipe" titulo="Meu ponto"
         subtitulo={jornada?.ativo === false || !jornada
           ? "A Diretoria ainda não definiu a sua jornada. Você pode marcar o ponto mesmo assim."
           : `Jornada de ${minutosEmHoras(jornada.carga_diaria_min)} por dia, entrada às ${String(jornada.entrada_prevista).slice(0, 5)}.`}
-        acoes={user.setores.includes("diretoria") || operaTerminal ? <>
+        acoes={user.setores.includes("diretoria") || gestor || operaTerminal ? <>
           {operaTerminal && <Link href="/admin/ponto/terminal" className="btn-contorno px-4 py-2.5 text-sm">Abrir terminal de ponto</Link>}
-          {user.setores.includes("diretoria") && <Link href="/admin/ponto/equipe" className="btn-contorno px-4 py-2.5 text-sm">Ponto da equipe</Link>}
+          {/* o gestor do setor também acompanha o ponto da equipe dele (Carlos, 03/12, seção 2) */}
+          {(user.setores.includes("diretoria") || gestor) && <Link href="/admin/ponto/equipe" className="btn-contorno px-4 py-2.5 text-sm">Ponto da equipe</Link>}
         </> : undefined} />
 
       <section className="cartao flex flex-wrap items-center justify-between gap-6 p-6">

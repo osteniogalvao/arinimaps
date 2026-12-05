@@ -8,12 +8,22 @@ import { LISTA, LISTA_VAZIA } from "@/components/admin/estilos";
 import DecidirAjuste from "@/components/ponto/DecidirAjuste";
 import JornadaForm from "@/components/ponto/JornadaForm";
 import { urlArquivo } from "@/lib/seguranca/link-arquivo";
+import { currentUser } from "@/lib/supabase/server";
+import { setoresDe } from "@/lib/setores";
+import { equipeDosSetores, setoresGeridos } from "@/lib/ponto-gestor";
 
 const AJUSTE_LABEL: Record<string, string> = { incluir: "Incluir marcação", desconsiderar: "Desconsiderar marcação", abono: "Abonar o dia", atestado: "Atestado médico" };
 
-/** Ponto da equipe (Diretoria): quem já marcou hoje, ajustes para decidir e jornadas. */
+/**
+ * Ponto da equipe (Diretoria): quem já marcou hoje, ajustes para decidir e jornadas.
+ * O gestor do setor vê e baixa o ponto de quem atua nos setores que ele gere, sem
+ * decidir ajuste nem mudar jornada (documento do Carlos, 03/12/2026, seção 2).
+ */
 export default async function PontoEquipe() {
-  await exigirSetor("diretoria");
+  const user = await currentUser();
+  const diretoria = !!user && ["admin_central", "analista_arini"].includes(user.role) && setoresDe(user.role, user.setores).includes("diretoria");
+  const gerida = !diretoria && user ? await equipeDosSetores(await setoresGeridos(user.id)) : null;
+  if (!diretoria && !gerida?.size) await exigirSetor("diretoria");
   const admin = supabaseAdmin();
   const hoje = diaSP(new Date());
   const mes = hoje.slice(0, 7);
@@ -23,6 +33,8 @@ export default async function PontoEquipe() {
     admin.from("ponto_marcacoes").select("user_id, marcado_em").gte("marcado_em", new Date(`${hoje}T00:00:00-03:00`).toISOString()).order("marcado_em"),
     admin.from("ponto_ajustes").select("*").eq("status", "pendente").order("created_at"),
   ]);
+  // gestor: só a equipe dos setores que ele gere
+  const visivel = (id: string) => diretoria || !!gerida?.has(id);
   const nome = new Map((equipe ?? []).map((m) => [m.user_id, m.nome || "—"]));
   const jornadaDe = new Map((jornadas ?? []).map((j) => [j.user_id, j]));
   const marcHoje = new Map<string, string[]>();
@@ -30,10 +42,10 @@ export default async function PontoEquipe() {
 
   return (
     <div className="max-w-6xl space-y-8">
-      <CabecalhoPagina eyebrow="Diretoria" titulo="Ponto da equipe" acoes={<a href="/admin/ponto/ausencias" className="btn-contorno px-4 py-2.5 text-sm">Ausências e atestados</a>}
+      <CabecalhoPagina eyebrow={diretoria ? "Diretoria" : "Gestor do setor"} titulo="Ponto da equipe" acoes={<a href="/admin/ponto/ausencias" className="btn-contorno px-4 py-2.5 text-sm">Ausências e atestados</a>}
         subtitulo="Marcações não se alteram: correção só por ajuste aprovado, e cada marcação guarda o código da anterior. Para valer como ponto oficial perante a fiscalização (Portaria 671/2021), o sistema ainda precisa do registro no INPI e do certificado; até lá, use como controle interno." />
 
-      <Secao titulo="Ajustes para decidir">
+      {diretoria && <Secao titulo="Ajustes para decidir">
         <div className={LISTA}>
           {(pendentes ?? []).map((a) => (
             <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm">
@@ -49,11 +61,11 @@ export default async function PontoEquipe() {
           ))}
           {!pendentes?.length && <p className={LISTA_VAZIA}>Nenhum ajuste esperando.</p>}
         </div>
-      </Secao>
+      </Secao>}
 
       <Secao titulo="Equipe hoje e jornadas">
         <div className={LISTA}>
-          {(equipe ?? []).map((m) => (
+          {(equipe ?? []).filter((m) => visivel(m.user_id)).map((m) => (
             <div key={m.user_id} className="space-y-2 px-5 py-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="font-medium text-texto">{m.nome || "—"}</span>
@@ -63,7 +75,7 @@ export default async function PontoEquipe() {
                   <a href={`/api/admin/ponto/exportar?mes=${mes}&user=${m.user_id}&formato=marcacoes`} className="text-xs font-semibold text-verde hover:underline">Marcações</a>
                 </span>
               </div>
-              <JornadaForm userId={m.user_id} inicial={jornadaDe.get(m.user_id) ?? null} />
+              {diretoria && <JornadaForm userId={m.user_id} inicial={jornadaDe.get(m.user_id) ?? null} />}
             </div>
           ))}
         </div>

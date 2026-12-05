@@ -40,7 +40,9 @@ export type TourData = {
   medir?: boolean;
   consulta?: { voltar: string; limites: [number, number, number, number]; car?: string; raio?: number; caminho?: string;
     /** link exclusivo (29/11/2026): quem recebe não tem a consulta; o botão leva ao site */
-    rotulo?: string };
+    rotulo?: string;
+    /** link exclusivo (04/12/2026): rota dos temas do CAR para quem não tem conta */
+    ambienteUrl?: string };
   /** CAR do imóvel anunciado: o tour da ficha também mostra APP, reserva e o resto (áudio do Carlos, 18/11, 12h36) */
   car?: string | null;
 };
@@ -225,6 +227,14 @@ export default function Tour3D(dados: TourData) {
   const [semWebgl, setSemWebgl] = useState(false);
   const [etapa, setEtapa] = useState("Carregando o mapa…");
   const faseRef = useRef(fase);
+  // Áudio do Carlos (04/12/2026, 21h05): o painel verde ficava por cima e o tour "mais escondido do
+  // que à vista". Quando o voo começa, o painel recolhe uma vez; as camadas ligadas seguem no mapa.
+  const recolheuNoVoo = useRef(false);
+  useEffect(() => {
+    if (fase !== "tocando" || recolheuNoVoo.current) return;
+    recolheuNoVoo.current = true;
+    setPainel(false);
+  }, [fase]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -473,7 +483,7 @@ export default function Tour3D(dados: TourData) {
               && <CamadasDoTour mapa={mapaPronto} geometria={(anel?.geometry ?? dados.geometry) as GeoJSON.Polygon | GeoJSON.MultiPolygon} permitidas={dados.camadas} aoGerente={aoGerente} />}
             {mapaPronto && carAmbiente && !!dados.camadas?.ambiente.length && <>
               <label className="mt-2 block text-sm"><input type="checkbox" checked={ambienteCar} onChange={e => setAmbienteCar(e.target.checked)} /> Ambiente do CAR</label>
-              {ambienteCar && <div className="mt-2 max-h-[24vh] overflow-auto"><AmbienteCar cod={carAmbiente} mapa={mapaPronto} tour /></div>}
+              {ambienteCar && <div className="mt-2 max-h-[24vh] overflow-auto"><AmbienteCar cod={carAmbiente} mapa={mapaPronto} tour url={dados.consulta?.ambienteUrl} /></div>}
             </>}
             {mapaPronto && <MedicaoMapa mapa={mapaPronto} escuro liberado={dados.medir !== false} />}
             </div>

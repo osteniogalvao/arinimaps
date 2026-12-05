@@ -17,14 +17,16 @@ const FONTE = "car-ambiental-imovel";
  * coloridos com os hectares de cada tema e, na consulta (`quadro`), o quadro
  * ambiental com APP, reserva e o resto em hectares e % do imóvel.
  */
-export default function AmbienteCar({ cod, mapa, tour = false, quadro = false, areaHa }: { cod: string; mapa: Mapa | null; tour?: boolean; quadro?: boolean; areaHa?: number | null }) {
+export default function AmbienteCar({ cod, mapa, tour = false, quadro = false, areaHa, url }: { cod: string; mapa: Mapa | null; tour?: boolean; quadro?: boolean; areaHa?: number | null;
+  /** outra rota para os temas (tour do link exclusivo, sem conta: /api/links-exclusivos/<token>/ambiente) */
+  url?: string }) {
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState("");
   const [tentativa, setTentativa] = useState(0);
   const [ocultos, setOcultos] = useState<Tema[]>([]);
   useEffect(() => {
     const ctrl = new AbortController();
-    fetch("/api/geo/car/" + encodeURIComponent(cod) + "/ambiente" + (tour ? "?tour=1" : ""), { signal: ctrl.signal })
+    fetch(url ?? "/api/geo/car/" + encodeURIComponent(cod) + "/ambiente" + (tour ? "?tour=1" : ""), { signal: ctrl.signal })
       .then(async r => {
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || "Falha ao consultar a área.");
@@ -32,7 +34,7 @@ export default function AmbienteCar({ cod, mapa, tour = false, quadro = false, a
       })
       .catch(e => { if (!ctrl.signal.aborted) setErro(e.message || "Falha ao consultar a área."); });
     return () => ctrl.abort();
-  }, [cod, tentativa, tour]);
+  }, [cod, tentativa, tour, url]);
   const visiveis = useMemo((): GeoJSON.FeatureCollection => ({
     type: "FeatureCollection", features: (dados?.features ?? []).filter(f => !ocultos.includes(f.properties.tema))
       .map(f => ({ ...f, properties: { ...f.properties, cor: CORES[f.properties.tema] } })),

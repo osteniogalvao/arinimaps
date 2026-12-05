@@ -3,12 +3,13 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { ator, temSetor } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { textoCsv } from "@/lib/seguranca/csv";
+import { equipeDosSetores, setoresGeridos } from "@/lib/ponto-gestor";
 import { JORNADA_PADRAO, diasAbonados, horaSP, minutosEmHoras, montarEspelho, type Jornada, type Marcacao } from "@/lib/ponto";
 
 /**
  * Espelho de ponto do mês em CSV (?mes=AAAA-MM&user=<id>) e, com
  * ?formato=marcacoes, a lista crua de marcações com NSR e hash para conferência.
- * O colaborador baixa o próprio; a Diretoria baixa o de qualquer um.
+ * O colaborador baixa o próprio; a Diretoria baixa o de qualquer um; o gestor, o da equipe dos setores que gere.
  */
 export async function GET(request: Request) {
   const a = await ator();
@@ -16,7 +17,9 @@ export async function GET(request: Request) {
   const u = new URL(request.url);
   const mes = /^\d{4}-\d{2}$/.test(u.searchParams.get("mes") ?? "") ? u.searchParams.get("mes")! : new Date().toISOString().slice(0, 7);
   const alvo = u.searchParams.get("user") ?? a.userId;
-  if (alvo !== a.userId && !temSetor(a, "diretoria")) return NextResponse.json({ error: "Só a Diretoria baixa o ponto de outra pessoa." }, { status: 403 });
+  // gestor do setor baixa o de quem atua nos setores que ele gere (Carlos, 03/12, seção 2)
+  if (alvo !== a.userId && !temSetor(a, "diretoria") && !(await equipeDosSetores(await setoresGeridos(a.userId))).has(alvo))
+    return NextResponse.json({ error: "Só a Diretoria ou o gestor do setor baixa o ponto de outra pessoa." }, { status: 403 });
 
   const admin = supabaseAdmin();
   const inicio = new Date(`${mes}-01T00:00:00-03:00`);
