@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { evolutionMidiaRecebida } from "@/lib/whatsapp/evolution";
+import { guardarEmPartes, lerEmPartes, LIMITE_OBJETO_SIMPLES } from "./midia-partes";
 
 /**
  * Cópia própria da foto, áudio, vídeo ou documento que o cliente mandou pelo
@@ -21,6 +22,7 @@ export type MidiaGuardada = { dados: Buffer; mimetype: string; nome: string };
 /** Em falha temporária, repete a etapa pendente e reaproveita o arquivo já recebido. */
 export async function guardarMidiaRecebida(mensagemId: string, waId: string, canal?: string): Promise<MidiaGuardada | null> {
   let arquivo: MidiaGuardada | null = null;
+  let emPartes = false;
   for (let tentativa = 0; tentativa < 2; tentativa++) {
     try {
       if (!arquivo) {
@@ -29,9 +31,15 @@ export async function guardarMidiaRecebida(mensagemId: string, waId: string, can
         const nome = nomeSeguro(f.nome || `arquivo-${mensagemId.slice(0, 8)}${extensao(f.mimetype)}`);
         arquivo = { dados: f.dados, mimetype: f.mimetype, nome };
       }
-      const { error } = await supabaseAdmin().storage.from("docs")
-        .upload(`${pasta(mensagemId)}/${arquivo.nome}`, arquivo.dados, { contentType: arquivo.mimetype, upsert: true });
-      if (error) throw error;
+      const bucket = supabaseAdmin().storage.from("docs");
+      if (arquivo.dados.length > LIMITE_OBJETO_SIMPLES) emPartes = true;
+      if (!emPartes) {
+        const { error } = await bucket.upload(`${pasta(mensagemId)}/${arquivo.nome}`, arquivo.dados, { contentType: arquivo.mimetype, upsert: true });
+        if (!error) return arquivo;
+        if (error.status !== 413 && error.statusCode !== "413") throw error;
+        emPartes = true;
+      }
+      await guardarEmPartes(bucket, mensagemId, arquivo);
       return arquivo;
     } catch (e) {
       if (tentativa === 0) await new Promise((r) => setTimeout(r, 3_000));
@@ -47,7 +55,7 @@ export async function lerMidiaGuardada(mensagemId: string): Promise<MidiaGuardad
   const docs = supabaseAdmin().storage.from("docs");
   const { data: lista } = await docs.list(pasta(mensagemId), { limit: 1 });
   const arq = lista?.find((a) => a.name && a.id);
-  if (!arq) return null;
+  if (!arq) return lerEmPartes(docs, mensagemId);
   const { data, error } = await docs.download(`${pasta(mensagemId)}/${arq.name}`);
   if (error || !data) return null;
   return { dados: Buffer.from(await data.arrayBuffer()), mimetype: data.type || "application/octet-stream", nome: arq.name };

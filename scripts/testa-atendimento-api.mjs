@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compileFunction } from "node:vm";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import ts from "typescript";
 function carregar(arquivo,deps={}) {
   const js=ts.transpileModule(readFileSync(new URL("../src/"+arquivo,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -95,6 +95,7 @@ test("Falha temporária no Storage repete o upload sem baixar novamente o áudio
   };
   const midia = carregar("lib/whatsapp/midia.ts", {
     "server-only": {},
+    "./midia-partes": carregar("lib/whatsapp/midia-partes.ts", { "node:crypto": { createHash } }),
     "@/lib/supabase/admin": { supabaseAdmin: () => ({ storage: { from: () => bucket } }) },
     "@/lib/whatsapp/evolution": {
       async evolutionMidiaRecebida() {
@@ -108,4 +109,59 @@ test("Falha temporária no Storage repete o upload sem baixar novamente o áudio
   assert.equal(resultado.dados, dados);
   assert.equal(downloads, 1);
   assert.deepEqual(caminhos, Array(2).fill(`whatsapp/midia/${id}/voz.ogg`));
+});
+
+test("Mídia grande publica o índice ao concluir, sobrevive à repetição e verifica os bytes", async () => {
+  const partes = carregar("lib/whatsapp/midia-partes.ts", { "node:crypto": { createHash } });
+  const arquivos = new Map();
+  const id = randomUUID();
+  const dados = Buffer.alloc(8 * 1024 * 1024 + 111, 0x35);
+  let falhar = true;
+  const bucket = {
+    async upload(caminho, bytes, opcoes) {
+      assert.equal(opcoes.upsert, false);
+      if (falhar && caminho.endsWith("/1")) return { error: new Error("Falha temporária de rede.") };
+      if (arquivos.has(caminho)) return { error: { statusCode: "409" } };
+      arquivos.set(caminho, new Blob([bytes], { type: opcoes.contentType }));
+      return { error: null };
+    },
+    async download(caminho) {
+      return { data: arquivos.get(caminho) ?? null };
+    },
+    async list() { return { data: [] }; },
+  };
+  const midia = carregar("lib/whatsapp/midia.ts", {
+    "server-only": {}, "./midia-partes": partes,
+    "@/lib/supabase/admin": { supabaseAdmin: () => ({ storage: { from: () => bucket } }) },
+    "@/lib/whatsapp/evolution": {},
+  });
+  const arquivo = { dados, nome: "documento.pdf", mimetype: "application/pdf" };
+  await assert.rejects(partes.guardarEmPartes(bucket, id, arquivo), /Falha temporária/);
+  assert.equal(arquivos.size, 1);
+  assert.equal(await midia.lerMidiaGuardada(id), null);
+  falhar = false;
+  await Promise.all([partes.guardarEmPartes(bucket, id, arquivo), partes.guardarEmPartes(bucket, id, arquivo)]);
+  assert.equal(arquivos.size, 3);
+  const lida = await midia.lerMidiaGuardada(id);
+  assert.deepEqual(lida, arquivo);
+  const chaveFinal = [...arquivos.keys()].find(chave => chave.endsWith("/1"));
+  arquivos.set(chaveFinal, new Blob([Buffer.alloc(111)]));
+  await assert.rejects(midia.lerMidiaGuardada(id), /diverge/);
+  arquivos.delete(chaveFinal);
+  await assert.rejects(midia.lerMidiaGuardada(id), /incompleta/);
+});
+
+test("Atendimento continua lendo o arquivo simples legado", async () => {
+  const objeto = new Blob(["legado"], { type: "audio/ogg" });
+  const id = randomUUID();
+  const bucket = {
+    async list() { return { data: [{ name: "voz.ogg", id: "objeto" }] }; },
+    async download(path) { assert.equal(path, `whatsapp/midia/${id}/voz.ogg`); return { data: objeto }; },
+  };
+  const midia = carregar("lib/whatsapp/midia.ts", {
+    "server-only": {}, "./midia-partes": carregar("lib/whatsapp/midia-partes.ts", { "node:crypto": { createHash } }),
+    "@/lib/supabase/admin": { supabaseAdmin: () => ({ storage: { from: () => bucket } }) },
+    "@/lib/whatsapp/evolution": {},
+  });
+  assert.deepEqual(await midia.lerMidiaGuardada(id), { dados: Buffer.from("legado"), nome: "voz.ogg", mimetype: "audio/ogg" });
 });

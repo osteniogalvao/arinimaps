@@ -20,9 +20,9 @@ const temObjeto = `exists (
   select 1 from storage.objects o
   where o.bucket_id = 'docs'
     and split_part(o.name, '/', 1) = 'whatsapp'
-    and split_part(o.name, '/', 2) = 'midia'
     and split_part(o.name, '/', 3) = m.id::text
-    and split_part(o.name, '/', 4) <> ''
+    and ((split_part(o.name, '/', 2) = 'midia' and split_part(o.name, '/', 4) <> '')
+      or o.name = 'whatsapp/midia-indices/' || m.id::text || '/v1.json')
     and (o.metadata->>'size')::bigint > 0
 )`;
 
