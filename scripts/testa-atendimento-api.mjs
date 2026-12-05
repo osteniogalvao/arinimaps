@@ -69,7 +69,7 @@ function cenarioDoAnexo({ waId = null, temCopia = false, provedor = "evolution" 
       guardarMidiaRecebida: async (id, chave) => { chamadas.push(["evolution", id, chave]); return arquivo; },
     },
   });
-  const get = (accept = "*/*") => rota.GET(new Request("https://local.invalid", { headers: { Accept: accept } }), { params: Promise.resolve({ mensagem: msg.id }) });
+  const get = (accept = "*/*", headers = {}) => rota.GET(new Request("https://local.invalid", { headers: { Accept: accept, ...headers } }), { params: Promise.resolve({ mensagem: msg.id }) });
   return { a, msg, chamadas, get };
 }
 
@@ -97,6 +97,30 @@ test("Sem cópia privada, só um identificador válido na Evolution permite recu
   const documento = await cenarioDoAnexo().get("text/html");
   assert.match(documento.headers.get("content-type"), /^text\/plain/);
   assert.match(await documento.text(), /^Este anexo/);
+});
+
+test("Reprodutor recebe os bytes pedidos sem perder as travas da conversa", async () => {
+  const { a, get } = cenarioDoAnexo({ temCopia: true });
+  for (const [range, conteudo, intervalo] of [
+    ["bytes=0-1", "au", "0-1"], ["bytes=2-4", "dio", "2-4"],
+    ["bytes=-5", "teste", "9-13"], ["bytes=9-", "teste", "9-13"],
+    ["bytes=9-99", "teste", "9-13"],
+  ]) {
+    const r = await get("*/*", { range });
+    assert.equal(r.status, 206);
+    assert.equal(r.headers.get("Content-Range"), `bytes ${intervalo}/14`);
+    assert.equal(r.headers.get("Content-Length"), String(conteudo.length));
+    assert.equal(await r.text(), conteudo);
+  }
+  for (const range of ["bytes=14-", "bytes=-0", "bytes=3-1"]) {
+    const r = await get("*/*", { range });
+    assert.equal(r.status, 416);
+    assert.equal(r.headers.get("Content-Range"), "bytes */14");
+    assert.equal(await r.text(), "");
+  }
+  assert.equal((await get("*/*", { range: "bytes=0-1", "If-Range": '"anterior"' })).status, 200);
+  a.sair();
+  assert.equal((await get("*/*", { range: "bytes=0-1" })).status, 403);
 });
 
 test("Anexo privado exige acesso à conversa e mensagem disponível antes de consultar o armazenamento", async () => {

@@ -13,7 +13,16 @@ import { guardarMidiaRecebida, lerMidiaGuardada, TIPOS_MIDIA } from "@/lib/whats
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const ID_EVOLUTION = /^[a-z0-9][a-z0-9_.:-]{0,254}$/i;
 // o navegador só exibe na própria página o que é seguro; o resto baixa
-const EXIBIVEL = /^(image\/(jpeg|png|webp|gif)|audio\/|video\/(mp4|webm|3gpp)|application\/pdf)/;
+const EXIBIVEL = /^(?:image\/(?:jpeg|png|webp|gif|avif)|audio\/[a-z0-9.+-]+|video\/(?:mp4|webm|3gpp|quicktime)|application\/pdf)(?:\s*;|$)/i;
+
+// O player pode pedir o início, um trecho intermediário ou o final do arquivo.
+function intervaloSimples(range: string | null, tamanho: number) {
+  const m = /^bytes=(\d*)-(\d*)$/i.exec(range ?? "");
+  if (!m || (!m[1] && !m[2])) return null;
+  const inicio = m[1] ? Number(m[1]) : Math.max(0, tamanho - Number(m[2]));
+  const fim = m[1] && m[2] ? Math.min(Number(m[2]), tamanho - 1) : tamanho - 1;
+  return { inicio, fim };
+}
 
 export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendimento/midia/[mensagem]">) {
   const { mensagem } = await ctx.params;
@@ -43,13 +52,24 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
   }
   const exibe = EXIBIVEL.test(f.mimetype);
   const nome = f.nome.replace(/[^\w.\- ]+/g, "_");
-  return new Response(new Uint8Array(f.dados), {
-    headers: {
-      "Content-Type": exibe ? f.mimetype : "application/octet-stream",
-      "Content-Disposition": `${exibe ? "inline" : "attachment"}; filename="${nome}"`,
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-    },
+  const total = f.dados.length;
+  const headers = new Headers({
+    "Content-Type": exibe ? f.mimetype : "application/octet-stream",
+    "Content-Disposition": `${exibe ? "inline" : "attachment"}; filename="${nome}"`,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "Accept-Ranges": "bytes",
+    "Content-Length": String(total),
   });
+  const trecho = !request.headers.has("if-range") && intervaloSimples(request.headers.get("range"), total);
+  if (!trecho) return new Response(new Uint8Array(f.dados), { headers });
+  if (trecho.inicio > trecho.fim || trecho.inicio >= total) {
+    headers.set("Content-Range", `bytes */${total}`);
+    headers.set("Content-Length", "0");
+    return new Response(null, { status: 416, headers });
+  }
+  headers.set("Content-Range", `bytes ${trecho.inicio}-${trecho.fim}/${total}`);
+  headers.set("Content-Length", String(trecho.fim - trecho.inicio + 1));
+  return new Response(new Uint8Array(f.dados.subarray(trecho.inicio, trecho.fim + 1)), { status: 206, headers });
 }
