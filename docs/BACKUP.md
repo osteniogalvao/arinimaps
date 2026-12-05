@@ -3,6 +3,7 @@
 | Cópia | Conteúdo | Destino e retenção |
 |---|---|---|
 | Backup nativo | Banco, conforme plano contratado | Supabase. Conferir retenção e horário no projeto. |
+| [Rotina privada da VPS](../deploy/backup-local/README.md) | Dois dumps do banco e um arquivo cifrado com os objetos e seu inventário | Diretório de acesso restrito na VPS. O procedimento documenta o agendamento diário, a conferência e a recuperação do arquivo. |
 | `scripts/backup.mjs` | Esquema e dados de `public`, contas e metadados de Storage | R2 privado, sete diários, domingos de até 31 dias e primeiros dias do mês de até 366 dias. |
 | `scripts/backup-arquivos.mjs` | Conteúdo dos objetos de todos os buckets do Supabase Storage | R2 privado em `backups/arquivos/`. A cópia retém exclusões por 30 dias após a primeira ausência observada. |
 
