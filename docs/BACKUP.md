@@ -10,6 +10,8 @@ As metas operacionais são RPO de 24 horas e RTO de duas horas. Medir o RTO no e
 
 ## Geração e conferência
 
+Configure `R2_BUCKET_BACKUP` em um bucket dedicado, com o domínio de desenvolvimento do R2 e os domínios personalizados desativados. Use credenciais restritas a esse destino. Os scripts recusam enviar cópias ao bucket indicado em `R2_BUCKET`, usado para a cartografia pública. O modo `--local` do banco aceita uma pasta privada sem configurar o R2.
+
 Guardar `BACKUP_CHAVE` no servidor e em um cofre independente sob responsabilidade da ARINI. O gerador usa uma sessão PostgreSQL direta ou pooler em modo **sessão** para compartilhar um snapshot entre os dois processos de `pg_dump`. O host remoto exige TLS com validação da cadeia e do nome. Quando o pooler usar CA própria, fornecer o caminho do PEM oficial em `BACKUP_PGSSLROOTCERT` ou `PGSSLROOTCERT`, legível pelo Node e pelo cliente PostgreSQL. O modo local sem TLS se limita ao endereço de loopback. Usar clientes PostgreSQL compatíveis com a versão do banco.
 
 O formato `ARINIBK2` autentica o cabeçalho e o conteúdo de cada dump com AES-256-GCM. Cada geração usa um sal aleatório compartilhado pelo par, com IVs independentes. A transação exportadora mantém tabelas, contas e metadados no mesmo instante. As ACLs de tabelas e funções do esquema acompanham o dump. Sessões, refresh tokens, trilha interna de autenticação e históricos de migrações de Auth/Storage ficam fora da cópia.

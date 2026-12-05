@@ -18,7 +18,7 @@
 //
 // Variáveis: BACKUP_CHAVE (obrigatória; guardar FORA do servidor também — sem
 // ela o backup é inútil), SUPABASE_PROJECT_REF, SUPABASE_DB_PASSWORD,
-// R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_BACKUP (ou R2_BUCKET),
+// R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_BACKUP (bucket privado dedicado),
 // PG_DUMP (caminho do pg_dump, se não estiver no PATH).
 // Uso: node scripts/backup.mjs [--local <pasta>]
 import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
@@ -39,6 +39,11 @@ try {
 
 const args = process.argv.slice(2);
 const iLocal = args.indexOf("--local");
+const r2 = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"].every((v) => process.env[v]);
+const Bucket = process.env.R2_BUCKET_BACKUP?.trim();
+if (iLocal < 0 && r2 && (!Bucket || Bucket === process.env.R2_BUCKET?.trim())) {
+  throw new Error("Configure R2_BUCKET_BACKUP em um bucket privado separado dos mapas, ou use --local com uma pasta privada.");
+}
 const PASTA = resolve(iLocal >= 0 ? args[iLocal + 1] : process.env.BACKUP_PASTA ?? join(raiz, "..", "backups"));
 const CHAVE = process.env.BACKUP_CHAVE;
 if (!CHAVE || CHAVE.length < 16) {
@@ -120,8 +125,6 @@ const manifesto = JSON.stringify({ formato: 2, dia, geracao, arquivos: arquivos.
 writeFileSync(join(dir, "completo.json"), manifesto, { flag: "wx", mode: 0o600 });
 
 // ---------------------------------------------------------------- envio e retenção
-const r2 = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"].every((v) => process.env[v]);
-const Bucket = process.env.R2_BUCKET_BACKUP ?? process.env.R2_BUCKET;
 if (iLocal < 0 && r2 && Bucket) {
   const { S3Client, PutObjectCommand, ListObjectsV2Command, DeleteObjectsCommand } = await import("@aws-sdk/client-s3");
   const s3 = new S3Client({

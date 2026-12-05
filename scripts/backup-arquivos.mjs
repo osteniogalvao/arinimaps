@@ -9,7 +9,7 @@
 //
 // Sem as variáveis da R2: modo ensaio (lista o que seria copiado).
 // Variáveis: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, R2_ACCOUNT_ID,
-// R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_BACKUP (ou R2_BUCKET).
+// R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_BACKUP (bucket privado dedicado).
 // Uso: node scripts/backup-arquivos.mjs
 import { readFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
@@ -151,8 +151,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } catch { /* ambiente */ }
   const supa = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY,
     { auth: { persistSession: false } });
-  const Bucket = process.env.R2_BUCKET_BACKUP ?? process.env.R2_BUCKET;
-  const configurado = Bucket && ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"].every((v) => process.env[v]);
+  const Bucket = process.env.R2_BUCKET_BACKUP?.trim();
+  const configurado = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"].every((v) => process.env[v]);
+  if (configurado && (!Bucket || Bucket === process.env.R2_BUCKET?.trim())) {
+    throw new Error("Configure R2_BUCKET_BACKUP em um bucket privado separado dos mapas.");
+  }
   const s3 = configurado ? new S3Client({
     region: "auto", endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
     credentials: { accessKeyId: process.env.R2_ACCESS_KEY_ID, secretAccessKey: process.env.R2_SECRET_ACCESS_KEY },
