@@ -15,8 +15,7 @@ import { urlDoSite } from "@/lib/compartilhar";
  * Funções e acessos por setor (migration 0161; áudios do Carlos, 23/11/2026
  * 17h58). A Diretoria mexe em tudo; o gestor de um setor libera e retira o
  * acesso DAQUELE setor, define a função de quem está nele e cria login de
- * equipe só com os setores que gere. Ninguém ganha papel de Diretoria por aqui
- * (isso continua em Equipe e usuários).
+ * equipe nos setores que gere. Somente a própria Diretoria pode convidar um novo diretor.
  */
 class Erro extends Error { constructor(public msg: string, public status = 400) { super(msg); } }
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -75,10 +74,10 @@ async function linkDeAcesso(request: Request, email: string) {
   return `${site}/redefinir-senha?token_hash=${token}`;
 }
 
-async function enviarConvite(email: string, nome: string, setores: SetorId[], link: string) {
+async function enviarConvite(email: string, nome: string, setores: SetorId[], link: string, integral: boolean) {
   const nomes = setores.map((s) => setorPorId(s)?.nome).filter(Boolean).join(", ");
   return sendEmail(email, "Seu acesso à Central ARINI",
-    `Olá, ${nome}.\n\nVocê foi adicionado à equipe da ARINI (${nomes}).\n\n` +
+    `Olá, ${nome}.\n\nVocê foi adicionado à equipe da ARINI (${integral ? "Diretoria, com acesso integral a todos os setores e à gestão de acessos" : nomes}).\n\n` +
     "Abra o link abaixo para criar a sua senha. Ele vale por 1 hora e só funciona uma vez; " +
     "se vencer, peça um novo ao gestor do setor:\n\n" + link + "\n\n" +
     "Depois, entre sempre pelo site com o seu e-mail e a senha que você criou.").catch(() => false);
@@ -87,7 +86,7 @@ async function enviarConvite(email: string, nome: string, setores: SetorId[], li
 export async function POST(request: Request) {
   try {
     const a = await ator();
-    if (!a?.ehArini) throw new Erro("Restrito à equipe.", 403);
+    if (!a?.ehArini || a.somenteLeitura) throw new Erro("Restrito à equipe.", 403);
     const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const admin = supabaseAdmin();
     const diretoria = temSetor(a, "diretoria");
@@ -154,6 +153,11 @@ export async function POST(request: Request) {
       case "criar":
       case "convidar": {
         const porLink = b.acao === "convidar";
+        const role = b.role ?? "analista_arini";
+        if (role !== "analista_arini" && role !== "admin_central") throw new Erro("Papel inválido.");
+        const integral = role === "admin_central";
+        if (integral && (!porLink || a.role !== "admin_central" || !diretoria)) throw new Erro("Só a Diretoria pode enviar convite de acesso integral.", 403);
+        if (integral && b.confirmar_diretoria !== true) throw new Erro("Confirme o acesso integral da Diretoria.");
         const nome = String(b.nome ?? "").trim().slice(0, 120);
         const email = String(b.email ?? "").trim().toLowerCase();
         // no convite a pessoa cria a própria senha pelo link; até lá a conta
@@ -164,8 +168,8 @@ export async function POST(request: Request) {
         const erroSenha = validarSenha(senha);
         if (erroSenha) throw new Erro(erroSenha);
         const pedidos = Array.isArray(b.setores) ? b.setores.map(String) : [];
-        const setores = SETORES_EQUIPE.filter((s) => pedidos.includes(s));
-        if (!setores.length) throw new Erro("Marque ao menos um setor.");
+        const setores = integral ? [] : SETORES_EQUIPE.filter((s) => pedidos.includes(s));
+        if (!integral && !setores.length) throw new Erro("Marque ao menos um setor.");
         const fora = setores.filter((s) => !gere.includes(s));
         if (fora.length) throw new Erro(`Você não gere: ${fora.map((s) => setorPorId(s)?.nome).join(", ")}.`, 403);
         const cargo = limparCargo(b.cargo);
@@ -177,16 +181,19 @@ export async function POST(request: Request) {
         if (telefone && telefone.length < 10) throw new Erro("WhatsApp inválido: use DDD e número.");
 
         const { data, error } = await admin.auth.admin.createUser({
-          email, password: senha, email_confirm: true, user_metadata: { nome, role: "analista_arini" },
+          email, password: senha, email_confirm: true, user_metadata: { nome, role },
           ...(porLink ? { app_metadata: { primeiro_acesso: true } } : {}),
         });
-        if (error) throw new Erro(/already/i.test(error.message) ? "Já existe conta com este e-mail." : error.message);
-        const r = await admin.from("profiles").update({ role: "analista_arini", nome, setores, cargo })
+        if (error) {
+          const colisao = ["email_exists", "user_already_exists"].includes(error.code ?? "") || /already (?:been )?(?:registered|exists)/i.test(error.message);
+          throw new Erro(colisao ? "Já existe conta com este e-mail. Confira a conta em Usuários e acessos." : error.message, colisao ? 409 : 400);
+        }
+        const r = await admin.from("profiles").update({ role, nome, setores, cargo })
           .eq("user_id", data.user.id).select("user_id").single();
         if (r.error) {
           // sem a 0161 (cargo) ainda dá para criar o acesso
           const semCargo = falta0161(r.error.message)
-            ? await admin.from("profiles").update({ role: "analista_arini", nome, setores }).eq("user_id", data.user.id).select("user_id").single()
+            ? await admin.from("profiles").update({ role, nome, setores }).eq("user_id", data.user.id).select("user_id").single()
             : r;
           if (semCargo.error) {
             await admin.auth.admin.deleteUser(data.user.id).catch(() => undefined);
@@ -200,13 +207,13 @@ export async function POST(request: Request) {
           if (eExtra) aviso = /duplicate|unique/i.test(eExtra.message) ? "Acesso criado, mas esse CPF já está em outra conta: confira." : "Acesso criado, mas CPF/WhatsApp não foram salvos.";
         }
         await logAudit({ user_id: a.userId, acao: "usuario_equipe_criado", entidade: "profiles", entidade_id: data.user.id,
-          dados_depois: { email, role: "analista_arini", setores, cargo, por: diretoria ? "diretoria" : "gestor", convite: porLink } });
+          dados_depois: { email, role, setores, cargo, por: diretoria ? "diretoria" : "gestor", convite: porLink } });
         if (!porLink) {
           const site = urlDoSite();
           return NextResponse.json({ ok: true, user_id: data.user.id, aviso, entrar: `${site}/entrar?email=${encodeURIComponent(email)}` });
         }
         const link = await linkDeAcesso(request, email);
-        const emailAceito = await enviarConvite(email, nome, setores, link);
+        const emailAceito = await enviarConvite(email, nome, setores, link, integral);
         if (!emailAceito) aviso = [aviso, "O acesso foi criado. O provedor de e-mail não confirmou o envio. Use o link gerado para entregar o convite diretamente à pessoa."].filter(Boolean).join(" ");
         return NextResponse.json({ ok: true, user_id: data.user.id, link, aviso, email_aceito: emailAceito });
       }

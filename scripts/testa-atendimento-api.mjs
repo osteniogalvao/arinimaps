@@ -203,6 +203,10 @@ test("Junção das páginas com a atualização automática conserva as antigas,
   const depois = unirMensagens([antiga, meio], unirMensagens([meio], [atualizada, nova]));
   assert.deepEqual(antes, [antiga, atualizada, nova]);
   assert.deepEqual(depois, antes);
+  const eco = { ...meio, id: "eco", copia_dispositivo_id: "eco" };
+  const confirmado = { ...meio, id: "central", copia_dispositivo_id: "eco" };
+  assert.deepEqual(unirMensagens([eco], [confirmado]), [confirmado]);
+  assert.deepEqual(unirMensagens([confirmado], [eco]), [confirmado]);
 });
 
 function cenarioDoAnexo({ waId = null, temCopia = false, provedor = "evolution" } = {}) {
@@ -217,7 +221,7 @@ function cenarioDoAnexo({ waId = null, temCopia = false, provedor = "evolution" 
     "@/lib/meta": { provedorWhatsapp: () => provedor },
     "@/lib/whatsapp/midia": {
       TIPOS_MIDIA: ["audio"],
-      lerMidiaGuardada: async (id) => { chamadas.push(["storage", id]); return temCopia ? arquivo : null; },
+      lerMidiaGuardada: async (id) => { chamadas.push(["storage", id]); return temCopia === true || temCopia === id ? arquivo : null; },
       guardarMidiaRecebida: async (id, chave) => { chamadas.push(["evolution", id, chave]); return arquivo; },
     },
   });
@@ -233,6 +237,16 @@ test("Anexo importado sem ID do WhatsApp entrega a cópia privada pelo UUID da m
   assert.equal(resposta.headers.get("cache-control"), "private, no-store");
   assert.equal(await resposta.text(), "audio de teste");
   assert.deepEqual(chamadas, [["storage", msg.id]]);
+});
+
+test("Confirmação tardia da Central reproduz o áudio preservado sob o UUID do eco", async () => {
+  const eco = randomUUID();
+  const { msg, chamadas, get } = cenarioDoAnexo({ temCopia: eco });
+  Object.assign(msg, { direcao: "saida", copia_dispositivo_id: eco });
+  const res = await get("audio/ogg", { range: "bytes=0-1" });
+  assert.equal(res.status, 206);
+  assert.equal(await res.text(), "au");
+  assert.deepEqual(chamadas, [["storage", msg.id], ["storage", eco]]);
 });
 
 test("Sem cópia privada, só um identificador válido na Evolution permite recuperar o arquivo", async () => {

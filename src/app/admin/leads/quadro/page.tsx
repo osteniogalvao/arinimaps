@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { importadosEncaminhados } from "@/lib/qualificacao-encaminhada";
 import { Plus, List } from "lucide-react";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirCrm2 } from "@/lib/crm2/sessao";
@@ -50,6 +51,9 @@ export default async function LeadsCrm2({ searchParams }: PageProps<"/admin/lead
       anterior: pagina > 1 ? link(origem, arquivado, { chave: etapa.key, numero: pagina - 1 }) : undefined,
       proxima: pagina < ultima ? link(origem, arquivado, { chave: etapa.key, numero: pagina + 1 }) : undefined };
   }));
+  const importados = colunas.flatMap(c => c.cartoes.filter(card => card.tipo === "importado"));
+  const encaminhados = await importadosEncaminhados(importados.map(c => c.id));
+  for (const card of importados) card.encaminhado = encaminhados.has(card.id);
   const total = colunas.reduce((n,c) => n + c.total, 0);
   const fechados = colunas.find(c => c.key === "fechado")?.total ?? 0;
   const ativos = colunas.filter(c => !["fechado", "perdido", "pos_venda"].includes(c.key)).reduce((n,c) => n+c.total,0);

@@ -53,9 +53,8 @@ export default async function ConfigurarAtendimento() {
     <div className="space-y-5">
       <CabecalhoPagina titulo="Configurar atendimento" eyebrow="Diretoria" />
       <p className="text-sm text-texto-2">
-        Um número de WhatsApp para a empresa toda. O cliente recebe o menu, escolhe o assunto e cai na fila do setor; quem já tem negociação
-        aberta vai direto ao corretor, e proprietário ou parceiro reconhecido pelo telefone pula o menu. O que não for escolhido fica na caixa
-        central para a recepção triar. <Link href="/admin/atendimento" className="font-semibold text-verde underline">Abrir o atendimento</Link>
+        Na linha principal, o cliente escolhe o assunto pelo menu e entra na fila do setor. A Recepção faz a triagem das conversas sem escolha.
+        Você também pode configurar outras linhas e definir a caixa e o setor de cada uma. <Link href="/admin/atendimento" className="font-semibold text-verde underline">Abrir o atendimento</Link>
       </p>
       <Link className="btn-contorno inline-block px-4 py-2" href="/admin/atendimento/filas">Gerenciar equipes, caixas, prazos e atributos</Link>
       {temSetor(a, "diretoria") && <Link className="btn-contorno inline-block px-4 py-2" href="/admin/atendimento/configurar/canais-externos">Configurar e-mail, SMS e API</Link>}

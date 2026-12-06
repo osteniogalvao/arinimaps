@@ -17,6 +17,6 @@ export async function PATCH(request: Request) {
     p_autor: a.userId, p_id: b.id, p_tipo: b.tipo, p_de: b.de, p_para: b.para,
   });
   if (!error) return NextResponse.json({ ok: true });
-  return NextResponse.json({ error: error.code === "P0001" ? error.message : "Não foi possível alterar a etapa." },
+  return NextResponse.json({ error: error.code === "P0001" ? error.message : error.code === "P0002" ? "A ficha não pertence mais a este funil. Atualize o quadro." : "Não foi possível alterar a etapa." },
     { status: error.code === "P0002" ? 404 : error.code === "P0001" ? 409 : error.code === "42501" ? 403 : 500 });
 }

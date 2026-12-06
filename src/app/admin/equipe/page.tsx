@@ -24,8 +24,7 @@ export default async function EquipePorSetor() {
         subtitulo={<>
           Quem trabalha em cada setor, com qual função e quem é o gestor. O gestor libera e retira o acesso do próprio setor e cria o login
           de quem entra nele; a Diretoria nomeia os gestores.
-          {diretoria && <> Papel de Diretoria e desativação de conta ficam em <Link href="/admin/usuarios" className="font-semibold text-verde underline">Equipe e usuários</Link>;
-            a recepção do WhatsApp, em <Link href="/admin/atendimento/configurar" className="font-semibold text-verde underline">Menu do WhatsApp e recepção</Link>.</>}
+          {diretoria && <> A Diretoria pode convidar uma pessoa pelo botão Novo acesso. Para alterar o papel ou desativar uma conta existente, abra <Link href="/admin/usuarios" className="font-semibold text-verde underline">Equipe e usuários</Link>. A triagem é configurada em <Link href="/admin/atendimento/configurar" className="font-semibold text-verde underline">Menu do WhatsApp e recepção</Link>.</>}
         </>}
       />
       {diretoria&&<Link href="/admin/equipe/identidades" className="btn-contorno inline-flex px-4 py-2">Vincular identidades e históricos da imobiliária</Link>}

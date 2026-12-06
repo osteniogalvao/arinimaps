@@ -88,7 +88,7 @@ export async function gravarOrganizacao(db,dados,aplicar=false) {
     await inserir("atendimento_politicas_sla",dados.politicas);await inserir("atendimento_filas",dados.filas);await inserir("atendimento_atributos",dados.atributos);
     await inserir("atendimento_filas_membros_origem",dados.membros);
     result.perfis_origem_atualizados=await gravarPerfisOrganizacao(db,dados.perfis);
-    const identidades=await db.query("select origem_id from public.crm_identidades_negocios where origem_id=any($1::uuid[])",[dados.perfis.map(p=>p.id)]);
+    const identidades=await db.query("select origem_id from public.crm_identidades_negocios_confirmadas where origem_id=any($1::uuid[])",[dados.perfis.map(p=>p.id)]);
     const confirmadas=new Set(identidades.rows.map(p=>p.origem_id));
     result.vinculos_sem_identidade=dados.membros.filter(m=>!confirmadas.has(m.perfil_antigo)).length;
     result.atendimento_filas_membros=(await db.query("select public.fn_crm_reconciliar_filiacoes(null) n")).rows[0].n;

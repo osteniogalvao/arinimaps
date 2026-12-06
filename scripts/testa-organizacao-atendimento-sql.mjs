@@ -35,10 +35,10 @@ test("equipes, caixas, SLA, atributos e preservação das associações importad
     const relacionamento=readFileSync(new URL("../supabase/migrations/0210_atendimento_relacionamento.sql",import.meta.url),"utf8");
     await q(relacionamento);await q(relacionamento);
     const operacao=readFileSync(new URL("../supabase/migrations/0215_presenca_automacao_avatar.sql",import.meta.url),"utf8");await q(operacao);await q(operacao);
-    await q(`alter table auth.users add column email_confirmed_at timestamptz,add column deleted_at timestamptz,add column banned_until timestamptz;
+    await q(`alter table auth.users add column email_confirmed_at timestamptz,add column deleted_at timestamptz,add column banned_until timestamptz,add column raw_app_meta_data jsonb default '{}';
       alter table profiles add column equipe_acesso text default 'operador',add column setores_gestor text[];
       create table audit_log(user_id uuid,acao text,entidade text,entidade_id uuid,dados_depois jsonb)`);
-    for(const arquivo of ["0199_ponto_historico_arini_negocios","0205_auditoria_imobiliaria","0219_identidades_historicas_e_filiacoes"]){
+    for(const arquivo of ["0199_ponto_historico_arini_negocios","0205_auditoria_imobiliaria","0219_identidades_historicas_e_filiacoes","0223_confirmacao_pessoal_dos_convites"]){
       await q(readFileSync(new URL("../supabase/migrations/"+arquivo+".sql",import.meta.url),"utf8"));
     }
     const diretor=randomUUID();await q("insert into profiles(user_id,role) values($1,'admin_central')",[diretor]);
@@ -62,6 +62,13 @@ test("equipes, caixas, SLA, atributos e preservação das associações importad
     await assert.rejects(vincular(pessoa,perfilAntigo,"qa@example.invalid"),{code:"42501"});
     await assert.rejects(vincular(diretor,perfilAntigo,"qa@example.invalid"),{code:"P0002"});
     await q("update auth.users set email_confirmed_at=now() where id=$1",[pessoa]);
+    await q("update auth.users set raw_app_meta_data=jsonb_build_object('primeiro_acesso',true) where id=$1",[pessoa]);
+    await assert.rejects(vincular(diretor,perfilAntigo,"qa@example.invalid"),{code:"P0002"});
+    await q("insert into ponto_antigo_pessoas(tipo,id_antigo,nome) values('perfil',$1,'QA')",[perfilAntigo]);
+    await assert.rejects(vincular(diretor,perfilAntigo,"qa@example.invalid","perfil"),{code:"P0002"});
+    assert.equal((await q("select from crm_identidades_negocios_confirmadas")).rowCount,0);
+    assert.equal((await q("select from atendimento_filas_membros")).rowCount,0);
+    await q("update auth.users set raw_app_meta_data='{}'::jsonb where id=$1",[pessoa]);
     const outraPessoa=randomUUID();
     await q("insert into auth.users(id,email,email_confirmed_at,banned_until) values($1,'dois@example.invalid',now(),now()+interval '1 day')",[outraPessoa]);
     await q("insert into profiles(user_id,role) values($1,'analista_arini')",[outraPessoa]);
@@ -75,13 +82,18 @@ test("equipes, caixas, SLA, atributos e preservação das associações importad
     assert.equal((await vincular(diretor,perfilAntigo,"qa@example.invalid")).rows[0].n,1);
     await assert.rejects(vincular(diretor,semMapa,"qa@example.invalid"),{code:"23505"});
     await assert.rejects(retirar(perfilAntigo,randomUUID()),{code:"P0002"});
-    await q("insert into ponto_antigo_pessoas(tipo,id_antigo,nome) values('perfil',$1,'QA')",[perfilAntigo]);
+    assert.equal((await q("select from crm_identidades_negocios_confirmadas")).rowCount,1);
     assert.equal((await q("select from ponto_antigo_vinculos")).rowCount,0);
     await vincular(diretor,perfilAntigo,"qa@example.invalid","perfil");
     await assert.rejects(vincular(diretor,semMapa,"qa@example.invalid"),{code:"23505"});
     const colaborador=randomUUID();await q("insert into ponto_antigo_pessoas(tipo,id_antigo,perfil_antigo,nome) values('colaborador',$1,$2,'QA')",[colaborador,perfilAntigo]);
     await assert.rejects(vincular(diretor,colaborador,"dois@example.invalid","colaborador"),{code:"23505"});
     assert.equal((await q("select from ponto_antigo_vinculos")).rowCount,1);
+    await q("update auth.users set raw_app_meta_data=jsonb_build_object('primeiro_acesso',true) where id=$1",[pessoa]);
+    assert.equal((await q("select from crm_identidades_negocios_confirmadas")).rowCount,0);
+    assert.equal((await q("select from ponto_antigo_pessoas_visiveis($1)",[pessoa])).rowCount,0);
+    await q("update auth.users set raw_app_meta_data='{}'::jsonb where id=$1",[pessoa]);
+    assert.equal((await q("select from ponto_antigo_pessoas_visiveis($1)",[pessoa])).rowCount,1);
     await retirar(perfilAntigo,pessoa,"perfil");
     assert.equal((await q("select from ponto_antigo_vinculos")).rowCount,0);
     assert.equal((await retirar(perfilAntigo,pessoa)).rows[0].n,1);

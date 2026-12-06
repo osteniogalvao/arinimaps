@@ -201,6 +201,10 @@ test("rodízio, carteira e lead manual do CRM comercial", { skip: !local }, asyn
     await q("update crm_campos set exigido_desde=(select id from crm_etapas where coluna_imobiliaria='negociacao') where pipeline_id='8da1f2c6-89d3-4fa7-842d-52659b77eb48' and chave='rural'");
     await assert.rejects(mover(operacional,cartao.coluna,"negociacao"),/obrigatórios/);
     assert.equal((await quadro("importado",operacional))[0].coluna,cartao.coluna);
+    const outroFunil=await uma("select id from crm_pipelines where setor='juridico' limit 1");
+    await q("update crm_itens set pipeline_id=$2 where id=$1",[asumido.item,outroFunil.id]);
+    await assert.rejects(mover(operacional,"visitou","proposta"),{code:"P0002"});
+    assert.equal((await q("select from crm_item_eventos where item_id=$1 and tipo='etapa'",[asumido.item])).rowCount,1);
     assert.equal((await uma("select has_table_privilege('authenticated','crm_quadro_leads','SELECT') or has_function_privilege('authenticated','fn_quadro_mover_qualificacao(text,uuid,uuid,text,text)','EXECUTE') liberado")).liberado,false);
     const permissoesCaixa = await readFile(new URL("../supabase/migrations/0198_administradores_atendimento.sql", import.meta.url), "utf8");
     await q(permissoesCaixa);
@@ -240,7 +244,7 @@ test("quadro autorizado pagina cada coluna e usa o ator da sessão na mudança d
       return c;
     },
   };
-  const deps = {"react/jsx-runtime":jsx, "next/link":{default:"a"}, "lucide-react":{Plus:"i",List:"i"},
+  const deps = {"@/lib/qualificacao-encaminhada":{importadosEncaminhados:async()=>new Set()},"react/jsx-runtime":jsx, "next/link":{default:"a"}, "lucide-react":{Plus:"i",List:"i"},
     "@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/crm2/sessao":{exigirCrm2:async s=>{assert.deepEqual(s,["comercial","administrativo","recepcao"]);return {somenteLeitura:true};}},
     "@/components/crm2/ui/button":{Button:"button"},"@/components/crm2/ui/card":{Card:"section",CardContent:"div",CardHeader:"header",CardTitle:"h2"},
     "@/lib/crm2/tipos":tipos,"@/components/crm2/LeadsKanban":{LeadsKanban:"quadro"}};

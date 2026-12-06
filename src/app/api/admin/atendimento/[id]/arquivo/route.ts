@@ -6,6 +6,8 @@ import { MetaErro } from "@/lib/meta";
 import { contatoSocial } from "@/lib/meta-mensagens";
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { atorAtendimento, eventoAtendimento, falta0156, papelAtendimento, podeTriar, podeVer, type Conversa } from "@/lib/atendimento";
+import { conferirTipoAnexo } from "@/lib/midia/tipo-anexo";
+import { CorpoMuitoGrande, limitarFluxo } from "@/lib/seguranca/corpo-limitado";
 
 /**
  * Anexar arquivo e mandar áudio gravado no Atendimento (o CRM da Arini Negócios
@@ -14,13 +16,6 @@ import { atorAtendimento, eventoAtendimento, falta0156, papelAtendimento, podeTr
  */
 const UUID = /^[0-9a-f-]{36}$/i;
 const LIMITE = 16 * 1024 * 1024; // limite de mídia do WhatsApp
-
-function tipoDe(mime: string, gravado: boolean): "image" | "video" | "audio" | "document" {
-  if (gravado || /^audio\//.test(mime)) return "audio";
-  if (/^image\/(jpeg|png|webp)$/.test(mime)) return "image";
-  if (/^video\/(mp4|3gpp)$/.test(mime)) return "video";
-  return "document";
-}
 
 export async function POST(request: Request, ctx: RouteContext<"/api/admin/atendimento/[id]/arquivo">) {
   const a = await atorAtendimento();
@@ -42,20 +37,32 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
   const limite = await limitar("atendimento:" + a.userId, 60, 600);
   if (!limite.permitido) return respostaLimite(limite, "mensagens");
 
-  const form = await request.formData().catch(() => null);
+  let form: FormData;
+  try {
+    if (!request.body) throw new Error("Arquivo ausente.");
+    form = await new Response(limitarFluxo(request.body, LIMITE + 128 * 1024), { headers: { "Content-Type": request.headers.get("content-type") ?? "" } }).formData();
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof CorpoMuitoGrande ? "O arquivo ultrapassa o limite de 16 MB." : "Não foi possível ler o arquivo." }, { status: e instanceof CorpoMuitoGrande ? 413 : 400 });
+  }
   const arq = form?.get("arquivo");
   if (!(arq instanceof File) || !arq.size) return NextResponse.json({ error: "Escolha um arquivo." }, { status: 400 });
   if (arq.size > LIMITE) return NextResponse.json({ error: "Arquivo acima de 16 MB, o limite do WhatsApp." }, { status: 400 });
   const gravado = form?.get("gravado") === "1";
   const legenda = String(form?.get("legenda") ?? "").trim().slice(0, 1000);
-  const mime = (arq.type || "application/octet-stream").split(";")[0].trim().toLowerCase();
-  const tipo = tipoDe(mime, gravado);
+  const dados = Buffer.from(await arq.arrayBuffer());
+  const anexo = conferirTipoAnexo(dados, arq.type, gravado);
+  if (!anexo) return NextResponse.json({ error: "O conteúdo do arquivo não corresponde ao formato informado ou a mídia está incompleta." }, { status: 400 });
+  // A API de WhatsApp recebe as outras imagens e vídeos pelo transporte de documento.
+  const documento = (anexo.tipo === "image" && !["image/jpeg", "image/png", "image/webp"].includes(anexo.mime)) ||
+    (anexo.tipo === "video" && !["video/mp4", "video/3gpp"].includes(anexo.mime));
+  const mime = documento ? "application/octet-stream" : anexo.mime;
+  const tipo = documento ? "document" : anexo.tipo;
   const nome = (arq.name || `arquivo-${Date.now()}`).replace(/[^\w.\- ]+/g, "_").slice(0, 120);
   const envioId = form?.get("envio_id");
   if (envioId && (typeof envioId !== "string" || !UUID.test(envioId))) return NextResponse.json({error:"Envio inválido."},{status:400});
   try {
     const r = await enviarMidiaNaConversa({id:typeof envioId==="string"?envioId:undefined,conversa:c.id,
-      oportunidade:c.opportunity_id,autor:a.userId,telefone:c.telefone,dados:Buffer.from(await arq.arrayBuffer()),mime,tipo,nome,legenda});
+      oportunidade:c.opportunity_id,autor:a.userId,telefone:c.telefone,dados,mime,tipo,nome,legenda});
     if (r.duplicada) return NextResponse.json({ok:true,id:r.id});
   } catch (e) {
     if(e instanceof MetaErro)return NextResponse.json({error:e.mensagem},{status:400});

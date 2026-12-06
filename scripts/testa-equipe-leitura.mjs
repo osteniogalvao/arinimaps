@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import ts from "typescript";
@@ -76,4 +76,59 @@ test("SQL: leitura bloqueia DML e RPCdefiner, mantém consulta/preferências; ge
     await assert.rejects(q("update profiles set equipe_acesso='leitura' where user_id=$1",[admin]),e=>e.code==="23514");
     await assert.rejects(q("update profiles set equipe_acesso='leitura' where user_id=$1",[gestor]),e=>e.code==="23514");
   }finally{await db.end();await servidor.query("drop database "+nome+" with(force)");await servidor.end();}
+});
+
+
+test("convite de Diretoria exige ator e confirmação integrais e colisão de e-mail nunca altera conta existente",async()=>{
+  const equipe=new Map(),links=[],mensagens=[],auditoria=[],escritas=[];
+  let papel="analista_arini",leitura=false,entrega=true;
+  const gestor=randomUUID(),comprador=randomUUID(),idEmail="endereco@exemplo.invalid";
+  equipe.set(idEmail,{id:comprador,role:"comprador"});
+  const setores=["diretoria","comercial","administrativo","financeiro"];
+  const db={
+    auth:{admin:{
+      async createUser({email,user_metadata,app_metadata}) {
+        if (equipe.has(email)) return {error:{code:"email_exists",message:"E-mail em uso."}};
+        const id=randomUUID();equipe.set(email,{id,role:user_metadata.role,pendente:app_metadata?.primeiro_acesso});return {data:{user:{id}}};
+      },
+      async generateLink({type,email}) {assert.equal(type,"recovery");links.push(email);return {data:{properties:{hashed_token:"ficticio"}}};},
+    }},
+    from(t) {
+      assert.equal(t,"profiles");let patch,alvo;
+      const c={select:()=>c,update(v){patch=v;return c;},eq(_k,v){alvo=v;return c;},
+        async maybeSingle(){assert.equal(alvo,gestor);return {data:{setores_gestor:["comercial"]}};},
+        async single(){assert.ok([...equipe.values()].some(p=>p.id===alvo));escritas.push({alvo,patch});return {data:{user_id:alvo}};}};
+      return c;
+    },
+  };
+  const deps={
+    "next/server":{NextResponse:Response},"@/lib/supabase/admin":{supabaseAdmin:()=>db},
+    "@/lib/audit":{logAudit:async registro=>auditoria.push(registro)},"@/lib/authz":{
+      ator:async()=>({userId:gestor,role:papel,ehArini:true,somenteLeitura:leitura,setores:papel==="admin_central"?setores:["comercial"]}),
+      temSetor:(a,...pedidos)=>pedidos.some(s=>a.setores.includes(s))},
+    "@/lib/setores":{SETOR_IDS:setores,setorPorId:id=>({nome:id})},"@/lib/seguranca/senha":{validarSenha:()=>null},
+    "@/lib/equipe":{limparCargo:()=>null,falta0161:()=>false},"@/lib/notify":{sendEmail:async(...msg)=>{mensagens.push(msg);return entrega;}},
+    "node:crypto":{randomBytes},"@/lib/br/documentos":{},"@/lib/seguranca/cripto":{},"@/lib/compartilhar":{urlDoSite:()=>"https://equipe.example.invalid"},
+  };
+  const js=ts.transpileModule(readFileSync(new URL("../src/app/api/admin/equipe/route.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const api={};compileFunction(js,["require","exports"])(id=>{assert.ok(Object.hasOwn(deps,id),id);return deps[id];},api);
+  const usar=(email,op={})=>api.POST(new Request("https://equipe.example.invalid",{method:"POST",
+    body:JSON.stringify({acao:"convidar",email,nome:"Pessoa sintética",setores:["comercial"],...op})}));
+  const integral={role:"admin_central",confirmar_diretoria:true};
+  assert.equal((await usar("direcao@exemplo.invalid",integral)).status,403);
+  assert.equal((await usar("fora@exemplo.invalid",{setores:["financeiro"]})).status,403);
+  assert.equal((await usar("equipe@exemplo.invalid")).status,200);
+  assert.deepEqual(escritas[0].patch.setores,["comercial"]);assert.equal(escritas[0].patch.role,"analista_arini");
+  papel="admin_central";leitura=true;assert.equal((await usar("direcao@exemplo.invalid",integral)).status,403);leitura=false;
+  assert.equal((await usar("direcao@exemplo.invalid",{role:"admin_central"})).status,400);
+  assert.equal((await usar("direcao@exemplo.invalid",{...integral,acao:"criar"})).status,403);
+  assert.equal((await usar("  ENDERECO@EXEMPLO.INVALID ",integral)).status,409);
+  assert.deepEqual(equipe.get(idEmail),{id:comprador,role:"comprador"});
+  assert.equal(escritas.length,1);assert.equal(links.length,1);assert.equal(mensagens.length,1);assert.equal(auditoria.length,1);
+  const enviado=await usar("direcao@exemplo.invalid",{...integral,setores:[]});assert.equal(enviado.status,200);
+  assert.equal((await enviado.json()).email_aceito,true);
+  assert.equal(equipe.get("direcao@exemplo.invalid").pendente,true);assert.deepEqual(escritas[1].patch.setores,[]);
+  assert.equal(escritas[1].patch.role,"admin_central");assert.equal(auditoria[1].dados_depois.role,"admin_central");assert.match(mensagens[1][2],/acesso integral/);
+  entrega=false;const contingencia=await (await usar("pendente@exemplo.invalid")).json();
+  assert.equal(contingencia.email_aceito,false);assert.match(contingencia.aviso,/não confirmou/i);assert.ok(contingencia.link);
 });

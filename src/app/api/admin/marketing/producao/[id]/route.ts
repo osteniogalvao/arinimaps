@@ -3,6 +3,8 @@ import { ator, temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
 import { FORMATOS, PLATAFORMAS, FASES } from "@/lib/producao-marketing";
+import { conferirTipoAnexo } from "@/lib/midia/tipo-anexo";
+import { CorpoMuitoGrande, limitarFluxo } from "@/lib/seguranca/corpo-limitado";
 
 const falha = (error: string, status = 400) => Response.json({ error }, { status });
 const uuid = (v: unknown) =>
@@ -167,7 +169,13 @@ export async function POST(req: Request, { params }: RouteContext<"/api/admin/ma
   } else if (acao === "anexar") {
     if (Number(req.headers.get("content-length")) > 51 * 1024 * 1024)
       return falha("O limite por arquivo é de 50 MB.", 413);
-    const form = await req.formData().catch(() => null);
+    let form: FormData;
+    try {
+      if (!req.body) throw new Error("Arquivo ausente.");
+      form = await new Response(limitarFluxo(req.body, 51 * 1024 * 1024), { headers: { "Content-Type": req.headers.get("content-type") ?? "" } }).formData();
+    } catch (e) {
+      return falha(e instanceof CorpoMuitoGrande ? "O limite por arquivo é de 50 MB." : "Não foi possível ler o arquivo.", e instanceof CorpoMuitoGrande ? 413 : 400);
+    }
     const file = form?.get("arquivo");
     const fase = String(form?.get("fase") || "editada");
     if (!(file instanceof File) || !file.size || file.size > 50 * 1024 * 1024 || !Object.hasOwn(FASES, fase))
@@ -182,17 +190,15 @@ export async function POST(req: Request, { params }: RouteContext<"/api/admin/ma
       "application/pdf",
     ];
     if (!tipos.includes(file.type)) return falha("Use JPEG, PNG, WebP, AVIF, MP4, WebM ou PDF.");
-    const tipo = file.type.startsWith("image/")
-      ? "imagem"
-      : file.type.startsWith("video/")
-        ? "video"
-        : "documento";
     const bytes = Buffer.from(await file.arrayBuffer());
+    const anexo = conferirTipoAnexo(bytes, file.type);
+    if (!anexo) return falha("O conteúdo do arquivo não corresponde ao formato informado ou a mídia está incompleta.");
+    const tipo = anexo.tipo === "image" ? "imagem" : anexo.tipo === "video" ? "video" : "documento";
     const item = randomUUID();
     const chave = `marketing-imobiliario/${id}/${item}`;
     const r = await admin.storage
       .from("docs")
-      .upload(chave, bytes, { contentType: file.type, upsert: false });
+      .upload(chave, bytes, { contentType: anexo.mime, upsert: false });
     if (r.error) return falha("Falha no armazenamento.", 503);
     const q = await admin
       .from("crm_mkt_arquivos")
@@ -204,7 +210,7 @@ export async function POST(req: Request, { params }: RouteContext<"/api/admin/ma
         caminho: chave,
         sha256: createHash("sha256").update(bytes).digest("hex"),
         tamanho: file.size,
-        mime: file.type,
+        mime: anexo.mime,
         nome: texto(file.name, 220),
       });
     if (q.error) {

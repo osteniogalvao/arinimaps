@@ -60,7 +60,7 @@ const DATA_CURSOR = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|
 const UUID_CURSOR = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 async function mensagensDaConversa(conversa: string, cursor: string | null) {
-  let consulta = supabaseAdmin().from("atendimento_historico_mensagens").select("id, wa_id, direcao, tipo, texto, status, erro, enviado_por, created_at, editada_em, origem_dispositivo")
+  let consulta = supabaseAdmin().from("atendimento_historico_mensagens").select("id, wa_id, direcao, tipo, texto, status, erro, enviado_por, created_at, editada_em, origem_dispositivo, copia_dispositivo_id")
     .eq("conversa_id", conversa).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(PAGINA + 1);
   if (cursor !== null) {
     const [fila, data, id, ...extras] = cursor.split("|");
@@ -398,7 +398,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         const limite = await limitar("copiloto:" + eu, 20, 600);
         if (!limite.permitido) return respostaLimite(limite, "pedidos ao copiloto");
         const [msgs, notas] = await Promise.all([
-          admin.from("whatsapp_mensagens").select("direcao, texto, created_at").eq("conversa_id", c.id).neq("status", "apagada").order("created_at", { ascending: false }).limit(60),
+          admin.from("atendimento_historico_mensagens").select("direcao, texto, created_at").eq("conversa_id", c.id).neq("status", "apagada").neq("status", "deleted").order("created_at", { ascending: false }).limit(60),
           admin.from("atendimento_eventos").select("texto, created_at").eq("conversa_id", c.id).eq("acao", "nota").order("created_at", { ascending: false }).limit(20),
         ]);
         const linhas: LinhaConversa[] = [

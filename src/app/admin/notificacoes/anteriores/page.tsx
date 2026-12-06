@@ -7,7 +7,7 @@ export default async function AvisosOrigem({ searchParams }: PageProps<"/admin/n
   const user = await exigirEquipe();
   const db = supabaseAdmin();
   const { data: identidade, error } = await db
-    .from("crm_identidades_negocios")
+    .from("crm_identidades_negocios_confirmadas")
     .select("origem_id")
     .eq("user_id", user.id)
     .maybeSingle();

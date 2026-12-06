@@ -10,7 +10,7 @@ import { formatDateBR } from "@/lib/crm2/utils";
 
 export type CartaoLead = {
   tipo: "importado" | "qualificacao" | "oportunidade"; id: string; coluna: string; etapa: string; nome: string; origem: string;
-  tem_telefone: boolean; tem_email: boolean; imovel: string | null; em: string; arquivado: boolean; encerrado: boolean;
+  tem_telefone: boolean; tem_email: boolean; imovel: string | null; em: string; arquivado: boolean; encerrado: boolean; encaminhado?: boolean;
 };
 export type ColunaLeads = { key: string; label: string; color: string; total: number; cartoes: CartaoLead[]; anterior?: string; proxima?: string };
 
@@ -24,7 +24,7 @@ export function LeadsKanban({ colunas, podeMover }: { colunas: ColunaLeads[]; po
   const [atualizando, transicao] = useTransition();
 
   async function mover(c: CartaoLead, para: LeadStage) {
-    if (!podeMover || c.arquivado || c.encerrado || emCurso.current || atualizando || c.coluna === para) return;
+    if (!podeMover || c.arquivado || c.encerrado || c.encaminhado || emCurso.current || atualizando || c.coluna === para) return;
     const destino = LEAD_STAGES.find(s => s.key === para);
     if (!destino) return;
     const motivo = c.tipo === "oportunidade" && para === "perdido" ? window.prompt("Motivo da perda (opcional)") : undefined;
@@ -50,7 +50,7 @@ export function LeadsKanban({ colunas, podeMover }: { colunas: ColunaLeads[]; po
         <header className="flex items-center justify-between border-b px-3 py-2 text-sm"><h3 className="font-semibold"><span className={`mr-2 inline-block h-2 w-2 rounded-full ${col.color}`} />{col.label}</h3><span>{col.total}</span></header>
         <div className="max-h-[62vh] min-h-16 space-y-2 overflow-y-auto overscroll-contain p-3">
           {col.cartoes.map(c => {
-            const editar = podeMover && !c.encerrado && !c.arquivado && !gravando && !atualizando;
+            const editar = podeMover && !c.encerrado && !c.encaminhado && !c.arquivado && !gravando && !atualizando;
             const href = c.tipo === "oportunidade" ? `/admin/leads/ficha/${c.id}` : c.tipo === "qualificacao" ? `/admin/crm/item/${c.id}` : `/admin/leads/importados/${c.id}`;
             return <article key={c.tipo+c.id} draggable={editar} onDragStart={() => setArrastando(c)} onDragEnd={() => { setSobre(null); setArrastando(null); }}
               className="rounded-md border bg-white p-3 shadow-sm">
@@ -60,7 +60,8 @@ export function LeadsKanban({ colunas, podeMover }: { colunas: ColunaLeads[]; po
                   {c.tem_telefone && <Phone size={12} aria-label="Possui telefone" />}{c.tem_email && <Mail size={12} aria-label="Possui e-mail" />}
                   {c.imovel && <span className="inline-flex items-center gap-1"><Building2 size={12} />{c.imovel}</span>}{formatDateBR(c.em)}
                 </div></Link>
-              {podeMover && !c.arquivado && !c.encerrado && <select aria-label={`Mover ${c.nome} para`} value={c.coluna} disabled={!editar}
+              {c.encaminhado && <p className="mt-2 text-xs">Qualificação encaminhada a outro setor</p>}
+              {podeMover && !c.arquivado && !c.encerrado && !c.encaminhado && <select aria-label={`Mover ${c.nome} para`} value={c.coluna} disabled={!editar}
                 onChange={e => void mover(c, e.target.value as LeadStage)} className="mt-2 w-full rounded border bg-white px-1 text-xs">
                 {c.coluna === "sem_etapa" && <option value="sem_etapa">Sem etapa correspondente</option>}
                 {LEAD_STAGES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}

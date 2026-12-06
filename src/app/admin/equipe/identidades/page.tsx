@@ -9,7 +9,7 @@ const pagina="/admin/equipe/identidades";
 const uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const mensagens={
   salvo:"Vínculo atualizado.", colisao:"A identidade ou a conta já possui um vínculo diferente. Confira os vínculos existentes.",
-  conta:"A conta interna precisa estar ativa, ter e-mail confirmado e corresponder ao endereço informado. Confira também se o vínculo ainda está vigente.",
+  conta:"A conta interna precisa estar ativa, ter concluído o primeiro acesso pelo convite e corresponder ao e-mail confirmado informado. Confira também se o vínculo ainda está vigente.",
   invalido:"Confira o cadastro escolhido, a conta e a confirmação da identidade.",falha:"Falha ao alterar o vínculo."
 };
 async function acesso(){

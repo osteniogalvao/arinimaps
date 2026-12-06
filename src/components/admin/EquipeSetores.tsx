@@ -82,7 +82,7 @@ function LinkGerado({ link, nome, aoFechar }: { link: string; nome: string; aoFe
         <p className="font-semibold text-texto">Link de acesso de {nome}</p>
         <button type="button" aria-label="Fechar" onClick={aoFechar} className="text-texto-2 hover:text-texto"><X className="size-4" /></button>
       </div>
-      <p className="text-sm text-texto-2">Mande para a pessoa. Ela abre, cria a própria senha e entra só nos setores dela. Vale por 1 hora e só funciona uma vez; se vencer, gere outro.</p>
+      <p className="text-sm text-texto-2">Mande para a pessoa. Ela abre, cria a própria senha e entra com o papel e os setores concedidos. Vale por 1 hora e só funciona uma vez; se vencer, gere outro.</p>
       <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Link de acesso"
         className="w-full rounded-lg border border-linha-forte bg-superficie-2 px-3 py-2 font-mono text-xs text-texto" />
       <div className="flex flex-wrap gap-2">
@@ -107,7 +107,7 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
   const [erro, setErro] = useState("");
   const [msg, setMsg] = useState("");
   const [criando, setCriando] = useState(false);
-  const vazio = { nome: "", email: "", senha: "", cargo: "", cpf: "", telefone: "",
+  const vazio = { role: "analista_arini", confirmar_diretoria: false, nome: "", email: "", senha: "", cargo: "", cpf: "", telefone: "",
     setores: setorUnico && gere.includes(setorUnico) ? [setorUnico] : gere.length === 1 ? [gere[0]] : [] as string[] };
   // convite: por link (a pessoa cria a senha) ou com senha provisória
   const [modo, setModo] = useState<"link" | "senha">("link");
@@ -161,7 +161,7 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
           <p className="lp-display text-lg text-texto">{setorUnico ? "Adicionar pessoa ao setor" : "Novo acesso da equipe"}</p>
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Como a pessoa vai entrar">
             {([["link", "Por link (a pessoa cria a senha)"], ["senha", "Eu crio a senha da pessoa"]] as const).map(([v, r]) => (
-              <button key={v} type="button" role="radio" aria-checked={modo === v} onClick={() => setModo(v)}
+              <button key={v} type="button" role="radio" aria-checked={modo === v} onClick={() => { setModo(v); setForm({ ...form, role: "analista_arini", confirmar_diretoria: false }); }}
                 className={"rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors " +
                   (modo === v ? "border-verde bg-verde/10 text-verde" : "border-linha-forte text-texto-2 hover:text-texto")}>
                 {r}
@@ -170,9 +170,9 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block"><span className={ROTULO}>Nome completo</span>
-              <input className={CAMPO} value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></label>
+              <input className={CAMPO} value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value, confirmar_diretoria: false })} /></label>
             <label className="block"><span className={ROTULO}>E-mail de acesso</span>
-              <input className={CAMPO} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+              <input className={CAMPO} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value, confirmar_diretoria: false })} /></label>
             <label className="block"><span className={ROTULO}>CPF (opcional)</span>
               <input className={CAMPO} inputMode="numeric" maxLength={18} placeholder="000.000.000-00"
                 value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })} /></label>
@@ -190,7 +190,18 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
                   value={form.cargo} onChange={(e) => setForm({ ...form, cargo: e.target.value })} /></label>
             )}
           </div>
-          {!setorUnico && <div>
+          {diretoria && !setorUnico && modo === "link" && <label className="block">
+            <span className={ROTULO}>Papel da pessoa convidada</span>
+            <select className={CAMPO} value={form.role} onChange={e => setForm({ ...form, role: e.target.value, confirmar_diretoria: false })}>
+              <option value="analista_arini">Operador nos setores escolhidos</option>
+              <option value="admin_central">Diretoria com acesso integral</option>
+            </select></label>}
+          {form.role === "admin_central" && <label className="flex items-start gap-2 rounded border p-3">
+            <input type="checkbox" className="mt-1" checked={form.confirmar_diretoria}
+              onChange={e => setForm({ ...form, confirmar_diretoria: e.target.checked })}/>
+            <span>Confirmo que esta pessoa poderá operar todos os setores da Central e administrar os acessos da equipe.</span>
+          </label>}
+          {!setorUnico && form.role !== "admin_central" && <div>
             <p className={ROTULO}>Setores que a pessoa acessa</p>
             <div className="flex flex-wrap gap-2">
               {SETORES_EQUIPE.filter((s) => gere.includes(s.id)).map((s) => {
@@ -207,14 +218,14 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
             </div>
           </div>}
           {modo === "link" && <p className="text-sm text-texto-2">A pessoa recebe um link por e-mail para criar a própria senha. O link também aparece aqui, para mandar pelo WhatsApp.</p>}
-          <button disabled={ocupado} className="btn-ouro px-6 py-3 disabled:opacity-50"
+          <button disabled={ocupado || (form.role === "admin_central" && !form.confirmar_diretoria)} className="btn-ouro px-6 py-3 disabled:opacity-50"
             onClick={async () => {
               const ok = modo === "link"
-                ? await chamar({ acao: "convidar", ...form, senha: undefined }, `${form.nome || "Pessoa"} foi adicionada. Mande o link abaixo.`, form.nome)
+                ? await chamar({ acao: "convidar", ...form, senha: undefined }, `${form.nome || "Pessoa"} foi adicionada. O convite foi aceito pelo provedor de e-mail.`, form.nome)
                 : await chamar({ acao: "criar", ...form }, `Acesso criado para ${form.email}. Mande a mensagem abaixo para a pessoa.`);
               if (ok) { setCriando(false); setForm(vazio); }
             }}>
-            {modo === "link" ? "Adicionar e gerar link" : "Criar acesso"}
+            {modo === "link" ? "Enviar convite por e-mail" : "Criar acesso"}
           </button>
         </div>
       )}
@@ -338,6 +349,10 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
                     {p.email && <span className="text-xs text-texto-2">{p.email}</span>}
                   </div>
                 </div>
+                {diretoria && p.user_id !== souEu && p.email && <button type="button" disabled={ocupado}
+                  className="btn-contorno inline-flex items-center gap-1 px-3 py-1.5 text-xs"
+                  onClick={() => void chamar({ acao: "link", user_id: p.user_id }, "Link de acesso gerado.", p.nome)}>
+                  <Link2 className="size-4" /> Gerar link de acesso</button>}
                 {p.recepcao && <Etiqueta tom="verde">Recepção</Etiqueta>}
               </li>
             ))}
