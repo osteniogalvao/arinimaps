@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import { ator } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { papelAtendimento, podeTriar } from "@/lib/atendimento";
+import { atorAtendimento, papelAtendimento, podeTriar } from "@/lib/atendimento";
 
 /**
  * Contatos bloqueados do atendimento (0185), pela tela de Contatos:
@@ -10,9 +9,10 @@ import { papelAtendimento, podeTriar } from "@/lib/atendimento";
  * Só recepção e Diretoria. Mensagem de contato bloqueado não abre conversa.
  */
 export async function POST(request: Request) {
-  const a = await ator();
-  if (!a?.ehArini || !podeTriar(await papelAtendimento(a))) return NextResponse.json({ error: "Só a recepção ou a Diretoria bloqueiam contatos." }, { status: 403 });
+  const a = await atorAtendimento();
+  if (!a?.ehArini || a.somenteLeitura || !podeTriar(await papelAtendimento(a))) return NextResponse.json({ error: "Só a triagem com edição pode bloquear contatos." }, { status: 403 });
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+  if (b.acao !== "bloquear" && b.acao !== "desbloquear") return NextResponse.json({ error: "Ação inválida." }, { status: 400 });
   const telefone = String(b.telefone ?? "").trim().slice(0, 80);
   if (!telefone) return NextResponse.json({ error: "Informe o contato." }, { status: 400 });
   const admin = supabaseAdmin();

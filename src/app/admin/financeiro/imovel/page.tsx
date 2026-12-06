@@ -22,7 +22,7 @@ type Imovel = { codigo: string; titulo: string | null } | null;
  * ao imóvel, migration 0178). As despesas seguem a aprovação do Financeiro.
  */
 export default async function FinanceiroImovel({ searchParams }: PageProps<"/admin/financeiro/imovel">) {
-  await exigirSetor("financeiro");
+  const usuario = await exigirSetor("financeiro", "administrativo");
   const sp = await searchParams;
   const de = typeof sp.de === "string" && DATA.test(sp.de) ? sp.de : "";
   const ate = typeof sp.ate === "string" && DATA.test(sp.ate) ? sp.ate : "";
@@ -35,16 +35,18 @@ export default async function FinanceiroImovel({ searchParams }: PageProps<"/adm
       if (de) q = q.gte("data_venda", de);
       if (ate) q = q.lte("data_venda", ate);
       return q.order("data_venda", { ascending: false }).order("id").range(i, f) as never;
-    }, { maximo: 2000 }),
+    }, { maximo: Infinity }),
     lerEmLotes<{ id: string; codigo: string; descricao: string; valor: number; vencimento: string | null; status: string; property_id: string; property: Imovel }>((i, f) => {
       let q = admin.from("despesas").select("id, codigo, descricao, valor, vencimento, status, property_id, property:properties(codigo, titulo)")
         .not("property_id", "is", null).in("status", ["pendente", "aprovada", "paga"]);
       if (de) q = q.gte("vencimento", de);
       if (ate) q = q.lte("vencimento", ate);
       return q.order("vencimento", { ascending: false }).order("id").range(i, f) as never;
-    }, { maximo: 2000 }),
+    }, { maximo: Infinity }),
   ]);
   const semMigration = !!despesas.error && /property_id/.test(despesas.error.message ?? "");
+
+  if (vendas.error || (despesas.error && !semMigration)) return <p role="alert">Não foi possível carregar o financeiro dos imóveis neste período.</p>;
 
   const comissaoDe = (v: (typeof vendas.data)[number]) => {
     const c = Array.isArray(v.comissao) ? v.comissao[0] : v.comissao;
@@ -82,7 +84,7 @@ export default async function FinanceiroImovel({ searchParams }: PageProps<"/adm
 
       <Indicadores itens={[
         { rotulo: "Receita (fechamentos)", valor: formatBRL(receita), icone: CircleDollarSign, nota: `${vendas.data.length} venda(s)` },
-        { rotulo: "Comissão gerada", valor: formatBRL(comissao), icone: HandCoins, href: "/admin/comissoes" },
+        { rotulo: "Comissão gerada", valor: formatBRL(comissao), icone: HandCoins, href: usuario.setores.includes("financeiro") ? "/admin/comissoes" : "/admin/financeiro/comissoes" },
         { rotulo: "Despesas de imóvel", valor: formatBRL(gastos), icone: Receipt, nota: `${despesas.data.length} despesa(s)`, href: "/admin/registros/despesas" },
         { rotulo: "Resultado (comissão − despesas)", valor: formatBRL(comissao - gastos), icone: Scale, destaque: comissao - gastos < 0 },
       ]} />

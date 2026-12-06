@@ -106,6 +106,64 @@ test("rodízio, carteira e lead manual do CRM comercial", { skip: !local }, asyn
     // catálogos semeados
     assert.ok((await uma("select count(*)::int n from crm_motivos_perda")).n >= 5);
     assert.ok((await uma("select count(*)::int n from crm_modelos_mensagem")).n >= 5);
+
+    for (const arquivo of ["0069_central_crm_setores", "0180_crm_antigo_registros", "0195_leads_importados_comercial"]) {
+      const migracao = await readFile(new URL("../supabase/migrations/" + arquivo + ".sql", import.meta.url), "utf8");
+      await q(migracao);
+      if (arquivo.startsWith("0195")) await q(migracao);
+    }
+    const ficha = randomUUID();
+    const dados = { nome: "Interessado sintético", stage: "visitou", whatsapp: "+55 (11) 90000-0011", origem: "indicacao" };
+    const arquivar = (id, dados) => q("insert into crm_antigo_registros(tabela,id_antigo,dados) values ('leads',$1,$2)", [id, dados]);
+    const trabalhar = async (id, codigo = null, confirmar = false) =>
+      (await uma("select fn_trabalhar_lead_importado($1,$2,$3,$4) r", [id, dir, codigo, confirmar])).r;
+    await arquivar(ficha, dados);
+    await q("insert into crm_antigo_registros(tabela,id_antigo,dados,criado_em_antigo) values ('lead_interactions',$1,$2,'2025-02-03Z')",
+      [randomUUID(), { lead_id: ficha, tipo: "nota", conteudo: "Nota sintética" }]);
+    const [qualificado, repetido] = await Promise.all([trabalhar(ficha), trabalhar(ficha)]);
+    assert.deepEqual(qualificado, repetido);
+    const item = await uma("select i.id,i.responsavel,e.nome from crm_itens i join crm_etapas e on e.id=i.etapa_id where i.id=$1", [qualificado.item]);
+    assert.equal(item.nome, "Visitou");
+    assert.equal(item.responsavel, null);
+    assert.equal((await uma("select count(*)::int n from crm_item_eventos where item_id=$1 and tipo='historico_importado'", [item.id])).n, 1);
+    await assert.rejects(trabalhar(ficha, "INEXISTENTE"), /não encontrado/);
+    await assert.rejects(trabalhar(ficha, "AIB-2"), /não aceita/);
+    const atribuicoes = (await uma("select count(*)::int n from opportunity_atribuicoes")).n;
+    const [convertido, outraTentativa] = await Promise.all([trabalhar(ficha, "AIB-1"), trabalhar(ficha, "AIB-1")]);
+    assert.deepEqual(convertido, outraTentativa);
+    assert.equal((await uma("select opportunity_id from crm_itens where id=$1", [item.id])).opportunity_id, convertido.oportunidade);
+    assert.equal((await uma("select count(*)::int n from opportunity_events where opportunity_id=$1 and tipo='historico_importado'", [convertido.oportunidade])).n, 1);
+    assert.deepEqual((await uma("select dados from crm_antigo_registros where id_antigo=$1", [ficha])).dados, dados);
+    const outraFicha = randomUUID();
+    await arquivar(outraFicha, { ...dados, whatsapp: "11 90000-0011" });
+    await assert.rejects(trabalhar(outraFicha, "AIB-1"), /Confirme o vínculo/);
+    assert.deepEqual(await trabalhar(outraFicha, "AIB-1", true), convertido);
+    await lead("Homônimo sintético", "11 90000-0011", { rodizio: false });
+    const ambiguo = randomUUID();
+    await arquivar(ambiguo, dados);
+    await assert.rejects(trabalhar(ambiguo, "AIB-1", true), /mais de uma/);
+    assert.equal((await uma("select count(*)::int n from opportunity_atribuicoes")).n, atribuicoes);
+    assert.equal((await uma("select has_function_privilege('authenticated','fn_trabalhar_lead_importado(uuid,uuid,text,boolean)','execute') pode")).pode, false);
+    const arquivosAntes = (await uma("select count(*)::int n from crm_antigo_registros")).n;
+    const nativo = randomUUID();
+    const criar = async (id, campos) => (await uma("select fn_qualificar_interessado($1,$2,'Nome sintético',null,$3) id", [id, dir, campos])).id;
+    assert.deepEqual(await Promise.all([criar(nativo, {}), criar(nativo, {})]), [nativo,nativo]);
+    const converter = async () => (await uma("select fn_converter_qualificacao($1,$2,'AIB-1') r", [nativo, dir])).r;
+    await assert.rejects(converter(), /telefone ou e-mail/);
+    await assert.rejects(criar(randomUUID(), { faixa_valor_min: 300, faixa_valor_max: 200 }), /faixa de investimento/);
+    const perfil = { email: "sintetico@example.invalid", urgencia: "imediata", compra: true, urbano: true, faixa_valor_min: 200 };
+    await q("update crm_itens set dados=$1 where id=$2", [perfil, nativo]);
+    const [novaOp, novaTentativa] = await Promise.all([converter(), converter()]);
+    assert.deepEqual(novaOp, novaTentativa);
+    assert.ok(novaOp.oportunidade);
+    assert.deepEqual((await uma("select dados from crm_itens where id=$1", [nativo])).dados, perfil);
+    assert.equal((await uma("select count(*)::int n from crm_antigo_registros")).n, arquivosAntes);
+    const permissoesCaixa = await readFile(new URL("../supabase/migrations/0198_administradores_atendimento.sql", import.meta.url), "utf8");
+    await q(permissoesCaixa);
+    await q(permissoesCaixa);
+    assert.equal((await uma("select count(*)::int n from atendimento_permissoes")).n, 0);
+    assert.equal((await uma("select has_table_privilege('authenticated','atendimento_permissoes','INSERT') liberado")).liberado, false);
+    await assert.rejects(q("insert into atendimento_permissoes(user_id,papel) values ($1,'diretoria')", [ana]), /check constraint/);
   } finally {
     await pool.end();
     await admin.query("drop database " + nome + " with (force)");

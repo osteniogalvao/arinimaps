@@ -126,8 +126,17 @@ async function artigosPublicados() {
   }
 }
 
+async function portaisPublicos() {
+  try {
+    const {data}=await supabaseAdmin().from("ajuda_portais_antigos").select("slug,nome").eq("ativo",true).order("nome");
+    return data??[];
+  } catch {return [];}
+}
+
 export default async function Ajuda() {
-  const [user, artigos] = await Promise.all([currentUser(), artigosPublicados()]);
+  const [user, artigos, portais] = await Promise.all([currentUser(), artigosPublicados(),
+    portaisPublicos(),
+  ]);
   const usuario = user ? { nome: user.nome || "Conta", papel: "Usuário" } : null;
 
   return (
@@ -191,6 +200,9 @@ export default async function Ajuda() {
             </div>
           </section>
 
+          {!!portais.length && <section className="space-y-3"><h2 className="lp-display text-2xl">Portais de ajuda</h2>
+            {portais.map(p=><Link key={p.slug} href={"/ajuda/"+encodeURIComponent(p.slug)} className="block text-verde underline">{p.nome}</Link>)}
+          </section>}
           {artigos.length > 0 && (
             <section aria-labelledby="artigos" className="space-y-5">
               <div>

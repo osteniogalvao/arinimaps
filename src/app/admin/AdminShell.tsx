@@ -29,8 +29,8 @@ import { SETORES, type ItemMenu, type Setor, type SetorId } from "@/lib/setores"
 import Avatar from "@/components/shell/Avatar";
 import { useNaoLidosSuporte } from "@/components/suporte/useNaoLidos";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { abasPara, ehTelaAtendimento, ehTelaCrm, GRUPOS_CRM, maeDaAba, menuCrm, type GrupoCrm, type Painel } from "@/lib/paineis";
-import { ArrowLeftRight, Archive, FileSignature } from "lucide-react";
+import { abasPara, ehTelaAtendimento, maeDaAba } from "@/lib/paineis";
+import { FileSignature } from "lucide-react";
 
 /**
  * "Meu dia": o que todo membro da equipe usa todo dia, qualquer que seja o
@@ -162,6 +162,10 @@ const ICONE_ITEM: Record<string, LucideIcon> = {
 /** Ícone do grupo (setor). */
 const ICONE_SETOR: Record<SetorId | "geral", LucideIcon> = {
   geral: LayoutGrid,
+  captacao: Building2,
+  administrativo: LayoutDashboard,
+  recepcao: Headset,
+  locacao: KeySquare,
   operacoes: Building2,
   comercial: Handshake,
   financeiro: Wallet,
@@ -182,11 +186,9 @@ const LINK_TOPO =
   "btn-contorno items-center gap-2 px-4 py-2 text-sm";
 
 export default function AdminShell({
-  children, userId, nome, papel, setores, avatar = null, painel = null,
+  children, userId, nome, papel, setores, avatar = null,
 }: {
   children: React.ReactNode; userId: string; nome: string; papel: string; setores: SetorId[]; avatar?: string | null;
-  /** painel escolhido ao entrar: "crm" mostra o menu do CRM; "sistema" (ou nada), o resto da Central */
-  painel?: Painel | null;
 }) {
   const caminho = usePathname();
   const router = useRouter();
@@ -206,7 +208,6 @@ export default function AdminShell({
   }
   // "Mais" do menu geral fica fechado até a pessoa abrir (ou estar numa dessas telas)
   const [maisAberto, setMaisAberto] = useState(false);
-  const [maisSetorMao, setMaisSetor] = useState(false);
   // setores abertos à mão no menu (o setor da tela atual já vem aberto)
   const [abertosMao, setAbertosMao] = useState<Record<string, boolean>>({});
   // 10.2: selo de chamados esperando a equipe (só para quem atua no Suporte)
@@ -215,52 +216,20 @@ export default function AdminShell({
   // "/admin" só fica ativo na raiz; os demais casam por prefixo
   const ativo = (href: string) => (href === "/admin" ? caminho === "/admin" : caminho === href || caminho.startsWith(href + "/"));
 
-  // o menu mostra só os setores do membro; a trava de verdade é no servidor
-  // numa tela do CRM (o Atendimento, por exemplo, aberto por um aviso) o menu
-  // é o do CRM, mesmo que a pessoa tenha escolhido o Sistema completo
-  // Colaborador (não é da Diretoria): um menu só, com tudo dos setores dele, sem "Trocar painel"
-  // (áudio do Carlos, 02/12/2026 11h27). Os três painéis ficam para a Diretoria.
-  // 02/12/2026 (Stenio: "ainda mais parecido com o Arini Negócios"): o colaborador usa o menu do CRM,
-  // como no antigo, só com as telas do setor dele; o resto do setor fica recolhido em "Mais do setor".
-  const colaborador = !setores.includes("diretoria");
-  const noCrm = colaborador || painel === "crm" || painel === "atendimento" || ehTelaCrm(caminho);
-  // painel do Atendimento: o menu lateral é o do próprio atendimento (CascaAtendimento)
   const noAtendimento = ehTelaAtendimento(caminho);
-  // Sistema completo: as telas do CRM saem do menu (moram no painel do CRM);
-  // setor que fica sem nenhuma tela além do painel e da equipe some do menu
-  const semCrm = (itens: ItemMenu[]) => colaborador ? itens.filter((i) => i.href !== "/admin") : itens.filter((i) => !ehTelaCrm(i.href));
-  const telasSistema = (st: Setor) => colaborador ? telasDoSetor(st) : telasDoSetor(st).filter((i) => !ehTelaCrm(i.href));
-  const meusSetores = SETORES.filter((st) => setores.includes(st.id))
-    .filter((st) => colaborador || semCrm(st.itens).length > 0);
-  const menuDoCrmAgrupado: (ItemMenu & { grupo: GrupoCrm })[] = [
-    // no antigo o Dashboard do colaborador era o do setor dele: aqui, o painel do setor (tudo do setor numa tela)
-    ...menuCrm(setores).map((i) => ({
-      href: colaborador && i.href === "/admin/painel-crm" && setores[0] ? mesaDoSetor(setores[0]) : i.href,
-      rotulo: i.rotulo, icone: "", grupo: i.grupo,
-    })),
-  ];
-  // telas do setor que não são do CRM (Cartografia, Suporte, ajustes do Comercial...): recolhidas em "Mais do setor"
-  const maisDoSetor: ItemMenu[] = colaborador
-    ? meusSetores.flatMap((st) => [...st.itens, { href: equipeDoSetor(st.id), rotulo: "Equipe do setor", icone: "☺" }])
-      .filter((i, k, todos) => !ehTelaCrm(i.href) && !menuDoCrmAgrupado.some((m) => m.href === i.href) && todos.findIndex((x) => x.href === i.href) === k)
-    : [];
-  const menuDoCrm: ItemMenu[] = [...menuDoCrmAgrupado, ...maisDoSetor];
-  // tela que é aba de outra (Funil é aba de Leads, Caixa é aba do Financ. Empresa...)
-  const maeAtual = noCrm ? maeDaAba(caminho) : null;
+  const meusSetores = SETORES.filter((st) => setores.includes(st.id));
+  const maeAtual = maeDaAba(caminho);
   const abasAtuais = maeAtual ? abasPara(maeAtual, setores) : [];
-  const mostrarMaisSetor = maisSetorMao || maisDoSetor.some((i) => caminho === i.href || caminho.startsWith(i.href + "/"));
-  const GRUPOS: Grupo[] = noCrm
-    ? [{ id: "geral", titulo: "CRM Arini Brasil", itens: menuDoCrm }]
-    : [
-      { id: "geral", titulo: "Meu dia", itens: semCrm([...GERAL, ...GERAL_MAIS]) },
-      ...meusSetores.map((st) => ({ id: st.id, titulo: st.nome, itens: telasSistema(st) })),
-    ];
+  const GRUPOS: Grupo[] = [
+    { id: "geral", titulo: "Meu dia", itens: [...GERAL, ...GERAL_MAIS] },
+    ...meusSetores.map((st) => ({ id: st.id, titulo: st.nome, itens: telasDoSetor(st) })),
+  ];
   // o item mais específico vence: "/admin/juridico/lgpd" não acende "/admin/juridico"
   const todos = GRUPOS.flatMap((g) => g.itens);
   const maisEspecifico = todos
     .filter((i) => ativo(i.href))
     .sort((x, y) => y.href.length - x.href.length)[0];
-  const aceso = (href: string) => (maeAtual ? maeAtual === href : maisEspecifico?.href === href);
+  const aceso = (href: string) => maisEspecifico?.href === href;
   // setor da tela atual: o primeiro setor do membro que tem a tela (telas
   // compartilhadas, como Tags e pixels, ficam no primeiro da lista)
   const grupoAtual = GRUPOS.find((g) => g.itens.some((i) => i.href === maisEspecifico?.href));
@@ -304,73 +273,23 @@ export default function AdminShell({
     <p className="px-3 pt-4 pb-1.5 text-[11px] font-bold uppercase tracking-[0.22em] text-texto-2">{texto}</p>
   );
 
-  // botão para voltar à escolha entre o CRM e o sistema completo
-  const trocarPainel = (
-    <Link href="/admin/escolher" onClick={() => setAberto(false)}
-      className="mb-2 flex items-center gap-2 rounded-2xl border border-ouro/50 px-3.5 py-2 text-[0.85rem] font-semibold text-ouro transition-colors hover:bg-ouro/10">
-      <ArrowLeftRight className="size-4 shrink-0" />
-      <span className="min-w-0 leading-tight">
-        <span className="block truncate">{noCrm ? "CRM Arini Brasil" : "Sistema completo"}</span>
-        <span className="block text-[11px] font-medium text-texto-2">Trocar painel</span>
-      </span>
-    </Link>
-  );
-
-  // no menu do CRM cada tela tem o seu ícone (no sistema, "Indicadores" de cada setor usa o mesmo)
-  const ICONE_CRM: Record<string, LucideIcon> = {
-    "/admin/juridico": Scale, "/admin/financeiro": Wallet, "/admin/financeiro/alugueis": Landmark,
-    "/admin/marketing/fluxo": Megaphone, "/admin/consulta-imoveis": Search,
-    "/admin/financeiro/imovel": Receipt, "/admin/movimentacoes": History,
-    "/admin/crm-antigo": Archive, "/admin/atendimento": Inbox, "/admin/atendimento/configurar": Settings2,
-  };
-  // Menu do CRM: lista curta e plana, como no CRM da Arini Negócios
-  const navegacaoCrm = (
-    <div className="space-y-0.5">
-      {!colaborador && trocarPainel}
-      {/* atalho para o outro painel (o Atendimento é uma área só dele, como na Arini Negócios) */}
-      <Link href="/admin/atendimento" onClick={() => setAberto(false)}
-        className="mb-2 flex items-center gap-3 rounded-full bg-verde px-3.5 py-2 text-[0.92rem] font-semibold text-white transition-colors hover:bg-verde/90">
-        <Inbox className="size-[18px] shrink-0" /> <span className="truncate">Ir para o Atendimento</span>
-      </Link>
-      {GRUPOS_CRM.map((g) => {
-        const itens = menuDoCrmAgrupado.filter((i) => i.grupo === g.id);
-        if (!itens.length) return null;
-        return (
-          <div key={"gc" + g.id} className={g.titulo ? "" : "pb-1"}>
-            {g.titulo && tituloBloco(g.titulo)}
-            {itens.map((i) => linkMenu(i, "c" + i.href, ICONE_CRM[i.href] ?? ICONE_ITEM[i.href] ?? (i.rotulo === "Dashboard" ? LayoutGrid : Circle), aceso(i.href)))}
-          </div>
-        );
-      })}
-      {maisDoSetor.length > 0 && (<>
-        <button type="button" aria-expanded={mostrarMaisSetor} onClick={() => setMaisSetor((v) => !v)}
-          className="mt-1 flex w-full items-center gap-3 rounded-full px-3.5 py-2 text-left text-[0.92rem] font-medium text-texto-2 transition-colors hover:bg-texto/8 hover:text-texto">
-          {mostrarMaisSetor ? <ChevronDown className="size-[18px] shrink-0" /> : <ChevronRight className="size-[18px] shrink-0" />}
-          <span>Mais do setor</span>
-        </button>
-        {mostrarMaisSetor && maisDoSetor.map((i) => linkMenu(i, "ms" + i.href, ICONE_ITEM[i.href] ?? (i.rotulo === "Equipe do setor" ? UsersRound : Circle), aceso(i.href)))}
-      </>)}
-    </div>
-  );
-
-  const navegacaoSistema = (
+  const navegacao = (
     <div className="space-y-1">
-      {!colaborador && trocarPainel}
       {tituloBloco("Meu dia")}
       <div className="space-y-0.5">
-        {semCrm(GERAL).map((i) => linkMenu(i, "g" + i.href, ICONE_ITEM[i.href] ?? Circle, aceso(i.href)))}
+        {GERAL.map((i) => linkMenu(i, "g" + i.href, ICONE_ITEM[i.href] ?? Circle, aceso(i.href)))}
         <button type="button" aria-expanded={mostrarMais} onClick={() => setMaisAberto((v) => !v)}
           className="flex w-full items-center gap-3 rounded-full px-3.5 py-2 text-left text-[0.92rem] font-medium text-texto-2 transition-colors hover:bg-texto/8 hover:text-texto">
           {mostrarMais ? <ChevronDown className="size-[18px] shrink-0" /> : <ChevronRight className="size-[18px] shrink-0" />}
           <span>{mostrarMais ? "Menos" : "Mais"}</span>
         </button>
-        {mostrarMais && semCrm(GERAL_MAIS).map((i) => linkMenu(i, "m" + i.href, ICONE_ITEM[i.href] ?? Circle, aceso(i.href)))}
+        {mostrarMais && GERAL_MAIS.map((i) => linkMenu(i, "m" + i.href, ICONE_ITEM[i.href] ?? Circle, aceso(i.href)))}
       </div>
       {/* um setor só: lista simples das telas, como no CRM da Arini Negócios */}
       {meusSetores.length === 1 && (<>
         {tituloBloco(meusSetores[0].nome)}
         <div className="space-y-0.5">
-          {telasSistema(meusSetores[0]).map((i) =>
+          {telasDoSetor(meusSetores[0]).map((i) =>
             linkMenu(i, "u" + i.href, iconeDe(i.href, meusSetores[0].id), aceso(i.href), selo[i.href] ?? 0))}
         </div>
       </>)}
@@ -399,7 +318,7 @@ export default function AdminShell({
               </button>
               {expandido && (
                 <div className="ml-4 mt-0.5 mb-1.5 space-y-0.5 border-l border-linha-forte/50 pl-2">
-                  {telasSistema(st).map((i) =>
+                  {telasDoSetor(st).map((i) =>
                     linkMenu(i, st.id + i.href, iconeDe(i.href, st.id), doSetor && aceso(i.href), selo[i.href] ?? 0))}
                 </div>
               )}
@@ -409,7 +328,6 @@ export default function AdminShell({
       </div>
     </div>
   );
-  const navegacao = noCrm ? navegacaoCrm : navegacaoSistema;
 
   const rodape = (
     <div className="border-t border-linha-forte/60 p-4">
@@ -442,26 +360,10 @@ export default function AdminShell({
     <Link href="/" className="flex w-full items-center gap-3 min-w-0">
       <Logo negativa />
       <span className="ml-auto rounded-full border border-ouro/50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-ouro">
-        {noCrm ? "CRM" : "Central"}
+        CRM
       </span>
     </Link>
   );
-
-  // tela de escolha do painel: sem menu, só a marca e a escolha
-  if (caminho === "/admin/escolher") {
-    return (
-      <div className="min-h-screen bg-fundo">
-        <header className="lp-escuro lp-malha-escura flex h-[72px] items-center gap-4 px-5 md:px-8">
-          <div className="w-56">{marca}</div>
-          <button type="button" onClick={sair} disabled={saindo}
-            className="ml-auto inline-flex items-center gap-2 text-sm font-semibold text-texto-2 hover:text-ouro">
-            <LogOut className="size-4" /> {saindo ? "Saindo…" : "Sair"}
-          </button>
-        </header>
-        <main className="mx-auto w-full max-w-[1280px] px-5 py-10 md:px-8">{children}</main>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-fundo flex">
@@ -501,7 +403,7 @@ export default function AdminShell({
             </span>
             <div className="min-w-0">
               <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-texto-2 min-w-0">
-                <span className="shrink-0">{noAtendimento ? "Arini Brasil" : noCrm ? "CRM Arini Brasil" : "Central Arini"}</span>
+                <span className="shrink-0">CRM Arini Brasil</span>
                 {grupoAtual && grupoAtual.id !== "geral" && (
                   <><ChevronRight className="size-3 shrink-0" /><span className="text-ouro truncate">{grupoAtual.titulo}</span></>
                 )}

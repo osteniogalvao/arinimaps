@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { ator, temSetor } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
-import { SETORES_ATENDIMENTO } from "@/lib/atendimento";
+import { atorAtendimento, SETORES_ATENDIMENTO } from "@/lib/atendimento";
 import { limparPassos } from "@/lib/atendimento-macros";
 
 /**
@@ -15,17 +14,17 @@ const UUID = /^[0-9a-f-]{36}$/i;
 const falta0179 = (m?: string) => !!m && /atendimento_macros|42P01|does not exist/.test(m);
 
 export async function GET() {
-  const a = await ator();
+  const a = await atorAtendimento();
   if (!a?.ehArini) return NextResponse.json({ error: "Restrito à equipe." }, { status: 403 });
-  const { data, error } = await supabaseAdmin().from("atendimento_macros").select("id, nome, passos, publica, criado_por, ativo")
+  const { data, error } = await supabaseAdmin().from("atendimento_macros").select("*")
     .or(`publica.eq.true,criado_por.eq.${a.userId}`).order("nome");
   if (error) return NextResponse.json({ error: falta0179(error.message) ? "Falta rodar a migration 0179 (Macros)." : "Falha ao carregar as macros.", macros: [] }, { status: falta0179(error.message) ? 200 : 500 });
-  return NextResponse.json({ macros: data ?? [], eu: a.userId, diretoria: temSetor(a, "diretoria") });
+  return NextResponse.json({ macros: data ?? [], eu: a.userId, diretoria: a.administradorCaixa });
 }
 
 export async function POST(request: Request) {
-  const a = await ator();
-  if (!a?.ehArini) return NextResponse.json({ error: "Restrito à equipe." }, { status: 403 });
+  const a = await atorAtendimento();
+  if (!a?.ehArini || a.somenteLeitura) return NextResponse.json({ error: "Acesso de edição necessário." }, { status: 403 });
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const db = supabaseAdmin();
   const id = typeof b.id === "string" && UUID.test(b.id) ? b.id : null;
@@ -33,7 +32,7 @@ export async function POST(request: Request) {
   if (id) {
     const { data: atual } = await db.from("atendimento_macros").select("criado_por").eq("id", id).maybeSingle();
     if (!atual) return NextResponse.json({ error: "Macro não encontrada." }, { status: 404 });
-    if (atual.criado_por !== a.userId && !temSetor(a, "diretoria")) return NextResponse.json({ error: "Só quem criou (ou a Diretoria) muda esta macro." }, { status: 403 });
+    if (atual.criado_por !== a.userId && !a.administradorCaixa) return NextResponse.json({ error: "Só o autor ou um administrador da Caixa pode alterar esta macro." }, { status: 403 });
   }
 
   if (b.acao === "remover") {

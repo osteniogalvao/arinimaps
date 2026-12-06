@@ -19,7 +19,7 @@ const PAGINA = 10;
  * cartão, no celular) muda a etapa da oportunidade pela mesma rota da versão 1,
  * com as mesmas regras (imóvel vai para "em negociação" na proposta etc.).
  */
-export function LeadsKanban({ inicial }: { inicial: CartaoLead[] }) {
+export function LeadsKanban({ inicial, podeMover }: { inicial: CartaoLead[]; podeMover: boolean }) {
   const [cartoes, setCartoes] = useState(inicial);
   const [arrastando, setArrastando] = useState<string | null>(null);
   const [sobre, setSobre] = useState<LeadStage | null>(null);
@@ -28,7 +28,7 @@ export function LeadsKanban({ inicial }: { inicial: CartaoLead[] }) {
 
   async function mover(id: string, para: LeadStage) {
     const c = cartoes.find((x) => x.id === id);
-    if (!c || c.coluna === para) return;
+    if (!podeMover || !c || c.coluna === para) return;
     const etapa = LEAD_STAGES.find((s) => s.key === para)!.etapa;
     let motivo: string | undefined;
     if (para === "perdido") {
@@ -60,9 +60,9 @@ export function LeadsKanban({ inicial }: { inicial: CartaoLead[] }) {
               </div>
               <div className="p-3 space-y-2 min-h-[60px] max-h-[62vh] overflow-y-auto overscroll-contain">
                 {daColuna.slice(0, limite).map((c) => (
-                  <div key={c.id} draggable onDragStart={() => setArrastando(c.id)} onDragEnd={() => setArrastando(null)}
+                  <div key={c.id} draggable={podeMover} onDragStart={() => setArrastando(c.id)} onDragEnd={() => setArrastando(null)}
                     className={`bg-white rounded-md border p-3 shadow-sm hover:border-gold transition-colors cursor-grab ${arrastando === c.id ? "opacity-40" : ""}`}>
-                    <Link href={`/crm2/leads/${c.id}`} draggable={false} className="block">
+                    <Link href={`/admin/leads/ficha/${c.id}`} draggable={false} className="block">
                       <div className="font-medium text-arini text-sm">{c.nome}</div>
                       <div className="text-xs text-muted-foreground mt-0.5">{c.origem}</div>
                       <div className="flex items-center gap-3 mt-2 text-muted-foreground text-xs">
@@ -72,7 +72,7 @@ export function LeadsKanban({ inicial }: { inicial: CartaoLead[] }) {
                       </div>
                       <div className="text-[10px] text-muted-foreground mt-2">{formatDateBR(c.em)}</div>
                     </Link>
-                    <select aria-label="Mover para" value={c.coluna} onChange={(e) => mover(c.id, e.target.value as LeadStage)}
+                    <select disabled={!podeMover} aria-label="Mover para" value={c.coluna} onChange={(e) => mover(c.id, e.target.value as LeadStage)}
                       className="mt-2 w-full rounded border bg-white px-1 py-0.5 text-[11px] text-muted-foreground">
                       {LEAD_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
                     </select>

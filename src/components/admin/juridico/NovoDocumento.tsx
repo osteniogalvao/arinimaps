@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
-import { rotaPainel } from "./api";
 
 type Opcao = { id: string; rotulo: string };
 
@@ -36,7 +35,7 @@ export default function NovoDocumento({ modelos, contratos, contratoInicial }: {
     const j = await r.json().catch(() => ({}));
     setOcupado(false);
     if (!r.ok) { setErro(j.error ?? "Não foi possível criar."); return; }
-    router.push(rotaPainel(`/admin/juridico/editor/${j.id}`));
+    router.push(`/admin/juridico/editor/${j.id}`);
   }
 
   return (

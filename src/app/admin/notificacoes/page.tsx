@@ -34,6 +34,7 @@ export default async function Notificacoes({ searchParams }: PageProps<"/admin/n
 
   return (
     <div className="space-y-6">
+      <Link href="/admin/notificacoes/anteriores" className="text-sm text-verde underline">Avisos anteriores da imobiliária</Link>
       <CabecalhoPagina eyebrow="Meu dia" titulo="Notificações" subtitulo="Avisos dos setores, das tarefas e do sistema para você."
         acoes={naoLidas ? <MarcarLidas /> : undefined} />
       <Resumo itens={[

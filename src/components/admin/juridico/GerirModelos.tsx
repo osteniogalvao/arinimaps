@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CATEGORIAS, CATEGORIA_LABEL, type CategoriaId } from "@/lib/juridico-setor";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
-import { chamar, rotaPainel } from "./api";
+import { chamar } from "./api";
 
 type Modelo = { id: string; nome: string; tipo: string | null; descricao: string | null; clausulas: number; ativo: boolean };
 type Clausula = { id: string; titulo: string; texto: string; tags: string[]; usos: number };
@@ -35,7 +35,7 @@ export default function GerirModelos({ modelos, clausulas, podeEditar }: { model
             const r = await fetch("/api/admin/juridico/modelos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(novo) });
             const j = await r.json().catch(() => ({}));
             if (!r.ok) { setMsg({ ok: false, t: j.error ?? "Erro." }); return; }
-            router.push(rotaPainel(`/admin/juridico/modelos/${j.id}`));
+            router.push(`/admin/juridico/modelos/${j.id}`);
           }}>
             <input required minLength={3} className={CAMPO_COMPACTO + " flex-1"} placeholder="Nome do modelo novo (ex.: Contrato de locação residencial)" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
             <select className={CAMPO_COMPACTO} value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value })}>

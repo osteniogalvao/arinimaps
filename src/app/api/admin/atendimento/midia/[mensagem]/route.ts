@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { ator } from "@/lib/authz";
 import { provedorWhatsapp } from "@/lib/meta";
-import { papelAtendimento, podeVer, type Conversa } from "@/lib/atendimento";
+import { atorAtendimento, papelAtendimento, podeVer, type Conversa } from "@/lib/atendimento";
 import { guardarMidiaRecebida, lerMidiaGuardada, TIPOS_MIDIA } from "@/lib/whatsapp/midia";
 
 /**
@@ -26,7 +25,7 @@ function intervaloSimples(range: string | null, tamanho: number) {
 
 export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendimento/midia/[mensagem]">) {
   const { mensagem } = await ctx.params;
-  const a = await ator();
+  const a = await atorAtendimento();
   if (!a?.ehArini) return NextResponse.json({ error: "Restrito à equipe." }, { status: 403 });
   if (!UUID.test(mensagem)) return NextResponse.json({ error: "Mensagem inválida." }, { status: 404 });
   const admin = supabaseAdmin();
@@ -34,7 +33,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
   if (!m?.conversa_id || m.status === "apagada" || !["entrada", "saida"].includes(m.direcao) || !TIPOS_MIDIA.includes(m.tipo) || (m.canal && m.canal !== "whatsapp")) {
     return NextResponse.json({ error: "Sem mídia." }, { status: 404 });
   }
-  const { data: c } = await admin.from("atendimento_conversas").select("setor, responsavel").eq("id", m.conversa_id).maybeSingle();
+  const { data: c } = await admin.from("atendimento_conversas").select("setor, responsavel, fila_equipe_id, fila_caixa_id").eq("id", m.conversa_id).maybeSingle();
   if (!c || !podeVer(a, await papelAtendimento(a), c as Pick<Conversa, "setor" | "responsavel">)) {
     return NextResponse.json({ error: "Esta conversa é de outra fila." }, { status: 403 });
   }

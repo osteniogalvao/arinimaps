@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Contact, Mail, Phone, Plus, Search } from "lucide-react";
 import { exigirSetor } from "@/lib/setores-servidor";
 import { CabecalhoPagina, Etiqueta, Vazio } from "@/components/ui/Pagina";
@@ -9,7 +10,9 @@ import { TEMPERATURA_LABEL, TEMPERATURA_TOM, soDigitos, type Temperatura } from 
 
 /** Carteira de clientes do Comercial: cada pessoa com todas as oportunidades dela. */
 export default async function Clientes({ searchParams }: PageProps<"/admin/clientes">) {
-  const user = await exigirSetor("comercial");
+  const user = await exigirSetor("comercial", "juridico", "administrativo", "diretoria");
+  const podeVerPessoas = user.setores.some((s) => ["juridico", "administrativo", "diretoria"].includes(s));
+  if (!user.setores.includes("comercial")) redirect("/admin/registros/clientes-equipe");
   const sp = await searchParams;
   const busca = typeof sp.q === "string" ? sp.q.trim().toLowerCase().slice(0, 80) : "";
   const meus = sp.meus === "1";
@@ -32,8 +35,9 @@ export default async function Clientes({ searchParams }: PageProps<"/admin/clien
     <div className="max-w-6xl space-y-6">
       <CabecalhoPagina eyebrow="Comercial" titulo="Carteira de clientes"
         subtitulo="Cada cliente reúne todas as oportunidades dele (mesmo telefone ou e-mail). Quem volta pelo site cai na mesma ficha e, com a carteira ligada no rodízio, com o mesmo corretor."
-        acoes={<Link href="/admin/leads/novo" className="btn-ouro inline-flex items-center gap-2 px-5 py-2.5 text-sm"><Plus className="size-4" /> Novo cliente</Link>} />
+        acoes={<Link href="/admin/leads/novo" className="btn-ouro inline-flex items-center gap-2 px-5 py-2.5 text-sm"><Plus className="size-4" /> Nova oportunidade</Link>} />
       <div className="flex flex-wrap items-center gap-2">
+        {podeVerPessoas && <Link href="/admin/registros/clientes-equipe" className="btn-contorno px-3 py-2 text-sm">Cadastro de pessoas e empresas</Link>}
         <Link href={href({ meus: "", ativos: "" })} className={aba(!meus && !ativos)}>Todos ({clientes.length})</Link>
         <Link href={href({ meus: "1" })} className={aba(meus)}>Minha carteira</Link>
         <Link href={href({ ativos: "1" })} className={aba(ativos)}>Com negociação aberta</Link>

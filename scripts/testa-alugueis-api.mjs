@@ -12,7 +12,7 @@ const js = ts.transpileModule(readFileSync(new URL("../src/app/api/admin/finance
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function ambiente({ setor = "financeiro", parcela = {}, conflito = false, contratoErro = false } = {}) {
+function ambiente({ setor = "financeiro", somenteLeitura = false, parcela = {}, conflito = false, contratoErro = false } = {}) {
   const estado = { id: ID, contrato_id: CONTRATO, valor: 1000, status: "pendente", vencimento: "2026-11-10", repasse_status: "pendente", updated_at: "2026-11-01T12:00:00Z", ...parcela };
   const auditoria = [];
   const gravacoes = [];
@@ -38,7 +38,7 @@ function ambiente({ setor = "financeiro", parcela = {}, conflito = false, contra
   const deps = {
     "next/server": { NextResponse: Response },
     "@/lib/supabase/admin": { supabaseAdmin: () => db },
-    "@/lib/authz": { ator: async () => ({ userId: ID, setor }), temSetor: (a,...ss) => ss.includes(a.setor) },
+    "@/lib/authz": { ator: async () => ({ userId: ID, setor, somenteLeitura }), temSetor: (a,...ss) => ss.includes(a.setor) },
     "@/lib/audit": { logAudit: async e => auditoria.push(e) },
   };
   const mod = {};
@@ -83,6 +83,20 @@ test("Datas inexistentes e inválidas não são aceitas nem substituídas por ho
   for (const data of ["2026-02-30","2026-13-20","ontem"]) {
     const a = ambiente();
     assert.equal((await a.post({ acao:"pagar", data })).status,400, data);
+    assert.equal(a.gravacoes.length,0);
+  }
+});
+
+test("Locação e Administrativo registram recebimento; Jurídico e analista em leitura só consultam", async () => {
+  for (const setor of ["locacao", "administrativo", "diretoria"]) {
+    const a = ambiente({ setor });
+    assert.equal((await a.post({acao:"pagar",data:"2026-11-20"})).status,200);
+    assert.equal(a.gravacoes.length,1);
+  }
+  for (const perfil of [{ setor:"juridico" }, { setor:"locacao", somenteLeitura:true }]) {
+    const a = ambiente(perfil);
+    for (const acao of ["gerar","pagar","repassar","desfazer_repasse","reter","cancelar","desfazer_pagamento"])
+      assert.equal((await a.post({acao})).status,403);
     assert.equal(a.gravacoes.length,0);
   }
 });

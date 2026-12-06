@@ -12,7 +12,8 @@
  */
 export type SetorId =
   | "diretoria" | "operacoes" | "comercial" | "financeiro" | "juridico"
-  | "marketing" | "marketing_trafego" | "cartografia" | "suporte" | "seguranca";
+  | "marketing" | "marketing_trafego" | "cartografia" | "suporte" | "seguranca"
+  | "captacao" | "administrativo" | "recepcao" | "locacao";
 
 export type ItemMenu = { href: string; rotulo: string; icone: string };
 
@@ -39,6 +40,11 @@ export const SETORES: Setor[] = [
     principais: ["/admin/operacoes", "/admin/imoveis", "/admin/proprietarios", "/admin/cadastros"],
     descricao: "Análise de anúncios, conferência de documentos e aprovação de cadastros.",
     itens: [
+      { href: "/admin/captacao", rotulo: "Captação", icone: "◫" },
+      { href: "/admin/imoveis/disponibilidade", rotulo: "Disponibilidade dos imóveis", icone: "◫" },
+      { href: "/admin/aprovacoes/imoveis", rotulo: "Aprovações de imóveis", icone: "◫" },
+      { href: "/admin/juridico/imoveis", rotulo: "Pareceres por imóvel", icone: "◫" },
+      { href: "/admin/crm-antigo", rotulo: "Cadastros importados", icone: "◫" },
       { href: "/admin/operacoes", rotulo: "Indicadores", icone: "◫" },
       { href: "/admin/imoveis", rotulo: "Imóveis", icone: "▦" },
       { href: "/admin/proprietarios", rotulo: "Proprietários", icone: "☺" },
@@ -50,6 +56,9 @@ export const SETORES: Setor[] = [
     principais: ["/admin/funil", "/admin/leads", "/admin/cadastros-parados", "/admin/consulta-imoveis", "/admin/agenda", "/admin/clientes"],
     descricao: "Leads, funil de negociação, visitas, propostas e parceiros.",
     itens: [
+      { href: "/admin/leads/quadro", rotulo: "Quadro de leads", icone: "◫" },
+      { href: "/admin/consulta-imoveis/catalogo", rotulo: "Consulta do catálogo", icone: "◫" },
+      { href: "/admin/crm-antigo", rotulo: "Cadastros importados", icone: "◫" },
       { href: "/admin/comercial", rotulo: "Indicadores", icone: "◫" },
       { href: "/admin/funil", rotulo: "Funil comercial", icone: "⇉" },
       { href: "/admin/empreendimentos", rotulo: "Espelho de vendas", icone: "▦" },
@@ -71,6 +80,7 @@ export const SETORES: Setor[] = [
     principais: ["/admin/financeiro", "/admin/comissoes", "/admin/mensalidades", "/admin/financeiro/caixa", "/admin/financeiro/alugueis"],
     descricao: "Comissões, mensalidades, faturas e receita por mês.",
     itens: [
+      { href: "/admin/financeiro/imovel", rotulo: "Financeiro do imóvel", icone: "◫" },
       { href: "/admin/financeiro", rotulo: "Indicadores", icone: "◫" },
       { href: "/admin/comissoes", rotulo: "Comissões", icone: "％" },
       { href: "/admin/mensalidades", rotulo: "Mensalidades", icone: "$" },
@@ -91,6 +101,8 @@ export const SETORES: Setor[] = [
     principais: ["/admin/juridico", "/admin/juridico/lgpd", "/admin/registros/contratos-locacao"],
     descricao: "Termos e aceites, autorizações de venda, contratos e pedidos de titulares (LGPD).",
     itens: [
+      { href: "/admin/juridico/imoveis", rotulo: "Análise dos imóveis", icone: "◫" },
+      { href: "/admin/financeiro/alugueis", rotulo: "Aluguéis", icone: "◫" },
       { href: "/admin/juridico", rotulo: "Indicadores", icone: "◫" },
       { href: "/admin/juridico/lgpd", rotulo: "Pedidos LGPD", icone: "⛨" },
       { href: "/admin/registros/contratos-locacao", rotulo: "Contratos de locação", icone: "⌂" },
@@ -101,10 +113,13 @@ export const SETORES: Setor[] = [
     principais: ["/admin/marketing", "/admin/marketing/fluxo", "/admin/registros/publicacoes", "/admin/marketing/comunicados"],
     descricao: "Origem dos leads, imóveis mais procurados, materiais de divulgação e vitrine do site.",
     itens: [
+      { href: "/admin/marketing/producao", rotulo: "Pautas e calendário", icone: "◫" },
+      { href: "/admin/marketing/imoveis", rotulo: "Produção por imóvel", icone: "◫" },
       { href: "/admin/marketing", rotulo: "Indicadores", icone: "◫" },
       { href: "/admin/marketing/fluxo", rotulo: "Imóveis para divulgar", icone: "⇢" },
       { href: "/admin/marketing/comunicados", rotulo: "Comunicados da Matriz", icone: "✉" },
       { href: "/admin/marketing/divulgadores", rotulo: "Programa de divulgadores", icone: "◫" },
+      { href: "/admin/marketing/integracoes", rotulo: "Integrações", icone: "◫" },
       { href: "/admin/marketing/tags", rotulo: "Tags e pixels", icone: "</>" },
       { href: "/admin/ranking", rotulo: "Ranking de imóveis", icone: "★" },
       { href: "/admin/registros/publicacoes", rotulo: "Central de publicação", icone: "↗" },
@@ -148,7 +163,60 @@ export const SETORES: Setor[] = [
     itens: [
       { href: "/admin/seguranca", rotulo: "Acessos e eventos", icone: "⛨" },
       { href: "/admin/seguranca/revisao", rotulo: "Revisão de acessos", icone: "☑" },
+      { href: "/admin/auditoria-imobiliaria", rotulo: "Auditoria imobiliária", icone: "⧉" },
       { href: "/admin/auditoria", rotulo: "Auditoria", icone: "⧉" },
+    ],
+  },
+  {
+    id: "captacao", nome: "Captação", icone: "◫", href: "/admin/captacao",
+    principais: ["/admin/captacao", "/admin/captacao/novo"],
+    descricao: "Cadastro, fotos e acompanhamento dos imóveis do captador.",
+    itens: [
+      { href: "/admin/captacao", rotulo: "Carteira do captador", icone: "◫" },
+      { href: "/admin/captacao/novo", rotulo: "Nova captação", icone: "◫" },
+    ],
+  },
+  {
+    id: "recepcao", nome: "Recepção", icone: "◫", href: "/admin/leads/quadro",
+    principais: ["/admin/atendimento", "/admin/leads/quadro", "/admin/consulta-imoveis/catalogo"],
+    descricao: "Primeiro atendimento, consulta de imóveis e acompanhamento dos leads.",
+    itens: [
+      { href: "/admin/atendimento", rotulo: "Atendimento", icone: "◫" },
+      { href: "/admin/leads/quadro", rotulo: "Quadro de leads", icone: "◫" },
+      { href: "/admin/consulta-imoveis/catalogo", rotulo: "Consulta de imóveis", icone: "◫" },
+    ],
+  },
+  {
+    id: "administrativo", nome: "Administrativo imobiliário", icone: "◫", href: "/admin/imoveis/disponibilidade",
+    principais: ["/admin/imoveis/disponibilidade", "/admin/captacao", "/admin/marketing/imoveis"],
+    descricao: "Gestão de cadastros, disponibilidade, aprovações e documentos da imobiliária.",
+    itens: [
+      { href: "/admin/auditoria-imobiliaria", rotulo: "Auditoria imobiliária", icone: "⧉" },
+      { href: "/admin/proprietarios", rotulo: "Proprietários", icone: "☺" },
+      { href: "/admin/historico-negocios", rotulo: "Histórico da imobiliária", icone: "◫" },
+      { href: "/admin/financeiro/empresarial", rotulo: "Financeiro empresarial", icone: "$" },
+      { href: "/admin/financeiro/imovel", rotulo: "Financeiro por imóvel", icone: "$" },
+      { href: "/admin/financeiro/comissoes", rotulo: "Comissões", icone: "$" },
+      { href: "/admin/registros/despesas", rotulo: "Lançar despesa", icone: "$" },
+      { href: "/admin/financeiro/despesas-importadas", rotulo: "Despesas importadas", icone: "$" },
+      { href: "/admin/imoveis/disponibilidade", rotulo: "Disponibilidade", icone: "◫" },
+      { href: "/admin/captacao", rotulo: "Captações", icone: "◫" },
+      { href: "/admin/marketing/producao", rotulo: "Pautas e calendário", icone: "◫" },
+      { href: "/admin/marketing/imoveis", rotulo: "Marketing dos imóveis", icone: "◫" },
+      { href: "/admin/aprovacoes/imoveis", rotulo: "Aprovações de imóveis", icone: "◫" },
+      { href: "/admin/juridico/imoveis", rotulo: "Análise jurídica", icone: "◫" },
+      { href: "/admin/leads/quadro", rotulo: "Quadro de leads", icone: "◫" },
+      { href: "/admin/clientes", rotulo: "Clientes", icone: "◫" },
+      { href: "/admin/financeiro/alugueis", rotulo: "Aluguéis", icone: "◫" },
+    ],
+  },
+  {
+    id: "locacao", nome: "Locação", icone: "◫", href: "/admin/financeiro/alugueis",
+    principais: ["/admin/financeiro/alugueis", "/admin/registros/contratos-locacao"],
+    descricao: "Contratos de locação, parcelas e repasses.",
+    itens: [
+      { href: "/admin/financeiro/alugueis", rotulo: "Aluguéis", icone: "◫" },
+      { href: "/admin/registros/contratos-locacao", rotulo: "Contratos de locação", icone: "◫" },
     ],
   },
   {
@@ -156,6 +224,10 @@ export const SETORES: Setor[] = [
     principais: ["/admin/aprovacoes", "/admin/relatorios", "/admin/usuarios", "/admin/atendimento/configurar", "/admin/automacoes"],
     descricao: "Indicadores gerais, equipe, regras comerciais e configurações do sistema.",
     itens: [
+      { href: "/admin/marketing/integracoes", rotulo: "Integrações", icone: "◫" },
+      { href: "/admin/painel-crm", rotulo: "Indicadores do CRM", icone: "◫" },
+      { href: "/admin/aprovacoes/imoveis", rotulo: "Aprovações dos imóveis", icone: "◫" },
+      { href: "/admin/movimentacoes", rotulo: "Movimentações", icone: "◫" },
       { href: "/admin/aprovacoes", rotulo: "Aprovações", icone: "✓" },
       { href: "/admin/relatorios", rotulo: "Relatórios", icone: "▤" },
       { href: "/admin/usuarios", rotulo: "Equipe e usuários", icone: "☺" },

@@ -1,5 +1,8 @@
+import { WidgetsAtendimento } from "@/components/atendimento/WidgetsAtendimento";
 import Link from "next/link";
-import { exigirSetor } from "@/lib/setores-servidor";
+import { redirect } from "next/navigation";
+import { acessoAtendimento } from "@/lib/atendimento-acesso";
+import { temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
 import { falta0156, lerMenu } from "@/lib/atendimento";
@@ -14,9 +17,10 @@ export const metadata = { title: "Configurar atendimento" };
 
 /** Diretoria: menu automático do WhatsApp, respostas prontas, recepção e prazo de resposta. */
 export default async function ConfigurarAtendimento() {
-  await exigirSetor("diretoria");
+  const { a, papel } = await acessoAtendimento();
+  if (papel !== "administrador") redirect("/admin/atendimento");
   const admin = supabaseAdmin();
-  const [{ menu, opcoes, erro }, respostas, equipe, prazo, horarios, chatSite, crmAuto, etiquetas, ligacoes] = await Promise.all([
+  const [{ menu, opcoes, erro }, respostas, equipe, prazo, horarios, chatSite, crmAuto, etiquetas, ligacoes, delegacoes] = await Promise.all([
     lerMenu(),
     admin.from("atendimento_respostas").select("id, atalho, titulo, texto, setor").order("atalho"),
     admin.from("profiles").select("user_id, nome, role, setores, atendimento_recepcao").in("role", ["admin_central", "analista_arini"]).eq("ativo", true).order("nome"),
@@ -30,7 +34,9 @@ export default async function ConfigurarAtendimento() {
     evolutionConfigurada()
       ? evolutionAjustes().then((l) => ({ l, erro: null }), (e) => ({ l: null, erro: e instanceof EvolutionErro ? `A Evolution não respondeu: ${e.mensagem}` : "A Evolution não respondeu." }))
       : Promise.resolve({ l: null, erro: "O WhatsApp não está na Evolution; recusar ligações e os demais ajustes do número só existem lá." }),
+    admin.from("atendimento_permissoes").select("user_id,papel"),
   ]);
+  const widgets=await admin.from("atendimento_widgets").select("id,titulo,saudacao,token,cor,posicao,origens,pedir_nome,ativo,updated_at").order("titulo");
   if (erro || !menu) {
     return (
       <div className="space-y-4">
@@ -47,7 +53,9 @@ export default async function ConfigurarAtendimento() {
         aberta vai direto ao corretor, e proprietário ou parceiro reconhecido pelo telefone pula o menu. O que não for escolhido fica na caixa
         central para a recepção triar. <Link href="/admin/atendimento" className="font-semibold text-verde underline">Abrir o atendimento</Link>
       </p>
+      <Link className="btn-contorno inline-block px-4 py-2" href="/admin/atendimento/filas">Gerenciar equipes, caixas, prazos e atributos</Link>
       <ConfigAtendimento
+        podeDelegar={temSetor(a, "diretoria") && !a.somenteLeitura && !delegacoes.error}
         menu={menu}
         opcoes={opcoes}
         respostas={respostas.data ?? []}
@@ -60,9 +68,11 @@ export default async function ConfigurarAtendimento() {
         telegram={telegramConfigurado()}
         equipe={(equipe.data ?? []).map((p) => ({
           user_id: p.user_id as string, nome: (p.nome as string) || "Sem nome", diretoria: p.role === "admin_central",
-          recepcao: !!p.atendimento_recepcao, setores: setoresDe(p.role as string, p.setores as string[] | null),
+          recepcao: !!p.atendimento_recepcao, permissaoCaixa: delegacoes.data?.find(d => d.user_id === p.user_id)?.papel || "atendente",
+          setores: setoresDe(p.role as string, p.setores as string[] | null),
         }))}
       />
+      {widgets.error ? <p role="alert">Não foi possível carregar os chats externos.</p> : <WidgetsAtendimento widgets={widgets.data??[]} editar={!a.somenteLeitura}/> }
       <ConfigExtraAtendimento
         autoResolverDias={"auto_resolver_dias" in menu ? (menu as { auto_resolver_dias: number | null }).auto_resolver_dias : undefined}
         etiquetas={etiquetas.error ? null : etiquetas.data ?? []}

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { ator, temSetor } from "@/lib/authz";
+import { temSetor } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
-import { falta0156, SETORES_ATENDIMENTO } from "@/lib/atendimento";
+import { atorAtendimento, falta0156, papelAtendimento, SETORES_ATENDIMENTO } from "@/lib/atendimento";
 import type { SetorId } from "@/lib/setores";
 import { validarHorario, type HorarioSetor } from "@/lib/atendimento-horario";
 import { evolutionAjustes, evolutionConfigurada, EvolutionErro, evolutionSalvarAjustes } from "@/lib/whatsapp/evolution";
@@ -40,8 +40,10 @@ const int = (v: unknown, min: number, max: number, padrao: number) => {
 
 export async function POST(request: Request) {
   try {
-    const a = await ator();
-    if (!temSetor(a, "diretoria")) throw new Erro("Só a Diretoria configura o atendimento.", 403);
+    const a = await atorAtendimento();
+    if (!a?.ehArini || a.somenteLeitura || (await papelAtendimento(a)) !== "administrador") {
+      throw new Erro("A configuração requer acesso de administrador do atendimento.", 403);
+    }
     const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const admin = supabaseAdmin();
     const conferir = (r: { error: { code?: string; message: string } | null }) => {
@@ -130,6 +132,19 @@ export async function POST(request: Request) {
         if (!UUID.test(String(b.id))) throw new Erro("Resposta inválida.");
         conferir(await admin.from("atendimento_respostas").delete().eq("id", String(b.id)));
         break;
+      case "permissao_caixa": {
+        if (!temSetor(a, "diretoria")) throw new Erro("Só a Diretoria altera o acesso à Caixa.", 403);
+        const id = String(b.user_id ?? "");
+        const papel = String(b.papel);
+        if (!UUID.test(id) || !["bloqueado","atendente","administrador"].includes(papel)) throw new Erro("Informe uma pessoa e uma permissão válida.");
+        const { data: perfil, error } = await admin.from("profiles").select("role,ativo").eq("user_id", id).maybeSingle();
+        if (error) throw new Erro("Falha ao consultar a equipe.", 503);
+        if (perfil?.role !== "analista_arini" || perfil.ativo !== true) throw new Erro("Escolha alguém da equipe ativa.");
+        conferir(papel === "atendente" ? await admin.from("atendimento_permissoes").delete().eq("user_id", id)
+          : await admin.from("atendimento_permissoes").upsert({ user_id: id, atribuido_por: a.userId, atribuido_em: new Date().toISOString(), papel }));
+        await logAudit({ user_id: a.userId, acao: "permissao_caixa", entidade: "atendimento_permissoes", entidade_id: id, dados_depois: { papel } });
+        return NextResponse.json({ ok: true });
+      }
       case "recepcao": {
         if (!UUID.test(String(b.user_id))) throw new Erro("Pessoa inválida.");
         conferir(await admin.from("profiles").update({ atendimento_recepcao: b.ativo === true }).eq("user_id", String(b.user_id))

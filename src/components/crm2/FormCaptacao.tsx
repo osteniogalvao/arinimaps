@@ -117,7 +117,7 @@ export function FormCaptacao({ municipios, id, inicial, aprovado }: {
         await chamar("/api/admin/imoveis/ficha", "POST", { id: alvo, acao: "observacao", setor: g("obs_setor"), texto: relatorio });
       }
       if (id && (r.dados as { aplicado?: boolean }).aplicado === false) setAviso((r.dados as { mensagem?: string }).mensagem ?? "Alteração enviada para aprovação.");
-      router.push(`/crm2/captacao/${alvo}`);
+      router.push(`/admin/captacao/${alvo}`);
       router.refresh();
     } finally {
       setSalvando(false); setEtapa("");

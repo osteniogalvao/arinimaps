@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { comPadroes } from "@/lib/configuracoes";
 import { currentUser } from "@/lib/supabase/server";
@@ -9,9 +10,12 @@ import { provedorWhatsapp } from "@/lib/meta";
 
 export default async function AdminConfiguracoes() {
   await exigirSetor("diretoria");
-  const [{ data }, user] = await Promise.all([
+  const [{ data }, user, sequencia, categoriasAntigas, sequenciasAntigas] = await Promise.all([
     supabaseAdmin().from("settings").select("chave, valor"),
     currentUser(),
+    supabaseAdmin().rpc("proximo_numero_imovel"),
+    supabaseAdmin().from("despesa_categorias").select("id,nome,ativo").order("nome"),
+    supabaseAdmin().from("imovel_sequencias_antigas").select("tipo,categoria,prefixo,proximo_numero").order("tipo").order("categoria"),
   ]);
 
   // integrações vêm de variável de ambiente (chave nunca no navegador):
@@ -38,6 +42,25 @@ export default async function AdminConfiguracoes() {
         subtitulo="O que você mudar aqui vale imediatamente no site, no mapa e nas regras comerciais."
       />
 
+      <Secao titulo="Cadastros e classificação financeira">
+        <p>Próximo código de imóvel na consulta <strong>{sequencia.error || sequencia.data == null ? "Indisponível" : "AIB-" + String(sequencia.data).padStart(6,"0")}</strong></p>
+        <div className="mt-3 flex flex-wrap gap-4 text-verde">
+          <Link href="/admin/registros/centros-custo">Centros de custo</Link>
+          <Link href="/admin/registros/plano-contas">Plano de contas</Link>
+          <Link href="/admin/marketing/integracoes">Integrações do Marketing</Link>
+        </div>
+      </Secao>
+      <Secao titulo="Referências da Arini Negócios">
+        <details className="cartao p-4"><summary className="cursor-pointer font-semibold">Categorias de despesa</summary>
+          {categoriasAntigas.error ? <p role="alert">Consulta indisponível.</p> : <ul className="mt-3 space-y-1">{categoriasAntigas.data?.map(c=><li key={c.id}>{c.nome}{c.ativo ? "" : " (inativa)"}</li>)}</ul>}
+        </details>
+        <details className="cartao p-4"><summary className="cursor-pointer font-semibold">Códigos do imóvel no sistema anterior</summary>
+          <p className="my-3 text-sm">O contador histórico mostra o último número reservado no Negócios. Os novos imóveis recebem o código AIB da Central.</p>
+          {sequenciasAntigas.error ? <p role="alert">Consulta indisponível.</p> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{["Tipo","Categoria","Prefixo","Último reservado","Próximo no antigo"].map(t=><th key={t} className="py-2 text-left">{t}</th>)}</tr></thead><tbody>
+            {sequenciasAntigas.data?.map(s=><tr key={s.tipo+"/"+s.categoria} className="border-t border-linha"><td>{s.tipo}</td><td>{s.categoria}</td><td>{s.prefixo}</td>
+              <td>{s.proximo_numero>1?s.prefixo+"-"+String(s.proximo_numero-1).padStart(5,"0"):"Nenhum"}</td><td>{s.proximo_numero}</td></tr>)}</tbody></table></div>}
+        </details>
+      </Secao>
       <ConfiguracoesForm
         inicial={comPadroes(data ?? [])}
         ehDiretoria={user?.role === "admin_central"}

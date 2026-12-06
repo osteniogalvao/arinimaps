@@ -14,6 +14,7 @@ import { LINK_ACAO } from "./estilos";
 
 /** Ícone de cada setor (o registro em lib/setores guarda só um glifo de texto). */
 export const ICONE_SETOR: Record<SetorId, LucideIcon> = {
+  captacao: Building2, administrativo: Handshake, recepcao: Headset, locacao: Building2,
   operacoes: Building2,
   comercial: Handshake,
   financeiro: Wallet,

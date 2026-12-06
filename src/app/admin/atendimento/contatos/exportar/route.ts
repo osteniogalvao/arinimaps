@@ -1,14 +1,13 @@
-import { ator } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { celulaCsv } from "@/lib/crm-comercial";
-import { papelAtendimento } from "@/lib/atendimento";
+import { atorAtendimento, papelAtendimento } from "@/lib/atendimento";
 import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, STATUS_LABEL } from "@/lib/atendimento-rotulos";
 import { filtroContatos, lerContatos } from "@/lib/atendimento-contatos";
 
 /** Planilha (CSV) dos contatos do atendimento, com os mesmos filtros da tela. */
 export async function GET(request: Request) {
-  const a = await ator();
+  const a = await atorAtendimento();
   if (!a?.ehArini) return new Response("Restrito à equipe.", { status: 403 });
   const limite = await limitar(`atendimento:contatos:${a.userId}`, 10, 600);
   if (!limite.permitido) return respostaLimite(limite, "exportação");

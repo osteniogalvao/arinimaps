@@ -19,7 +19,7 @@ function ambiente() {
   const c={id,codigo:"AT-QA",telefone:"5511000000000",nome:"Contato sintético",setor:null,responsavel:null,status:"aberta",crm_item_id:null,opportunity_id:null,nao_lidas:1,etiquetas:[],resolvida_em:null};
   const tab={atendimento_conversas:[c],profiles:[{user_id:dono,role:"admin_central",ativo:true},{user_id:vendas,role:"analista_arini",setores:["comercial"],ativo:true},{user_id:juridico,role:"analista_arini",setores:["juridico"],ativo:true},{user_id:recepcao,role:"analista_arini",setores:["suporte"],ativo:true,atendimento_recepcao:true}],atendimento_eventos:[],crm_itens:[],crm_item_eventos:[],whatsapp_mensagens:[],opportunity_events:[],
     atendimento_respostas:[],crm_pipelines:[{id:funil,nome:"Vendas",setor:"comercial",ativo:true}],crm_etapas:[{id:randomUUID(),pipeline_id:funil,ordem:0,nome:"Entrada",sla_horas:24,final:false}],
-    atendimento_contato_notas:[],atendimento_bloqueados:[],atendimento_atendentes:[],atendimento_etiquetas:[]};
+    atendimento_contato_notas:[],atendimento_bloqueados:[],atendimento_atendentes:[],atendimento_etiquetas:[],atendimento_permissoes:[],atendimento_filas_membros:[]};
   let ator={userId:dono,ehArini:true,setores:setores.SETOR_IDS};const envios=[],avisos=[];
   const db={from(tabela){assert.ok(Object.hasOwn(tab,tabela),tabela);let op="select",dados;const filtros=[];
     const ordens = []; let limite = Infinity, anteriores = null;
@@ -46,7 +46,7 @@ function ambiente() {
   };
   const auth={ator:async()=>ator,temSetor:(a,...s)=>s.some(x=>a.setores.includes(x))};
   const social={canalDoContato:t=>t.startsWith("ig:")?"instagram":"whatsapp",contatoSocial:t=>t.startsWith("ig:"),enviarPeloCanal:async(...v)=>{envios.push(v);return "wa_sintetico";},mensagensSociaisConfiguradas:()=>true};
-  const meta={MetaErro:class extends Error {},telefoneWhatsapp:t=>t,whatsappConfigurado:()=>true};
+  const meta={MetaErro:class extends Error {},telefoneWhatsapp:t=>t,provedorWhatsapp:()=>"evolution",whatsappConfigurado:()=>true};
   const deps={"server-only":{},"@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/authz":auth,"@/lib/meta":meta,"@/lib/meta-mensagens":social,"@/lib/notificacoes":{notificar:async(...v)=>avisos.push(v)},"@/lib/atendimento-rotulos":rotulos,"@/lib/atendimento-horario":horario,"next/server":{NextResponse:Response,after:()=>{}},"@/lib/rural/atendimento-whatsapp":{pedidoAtendimento:()=>null,respostaAtendimento:async()=>({texto:""})},"@/lib/atendimento-ari":{ariLigada:async()=>false,buscaClaraDeImovel:()=>false,codigoNoTexto:()=>null,pedeHumano:()=>false,responderComAri:async()=>null}};
   const atendimento=carregar("lib/atendimento.ts",deps);
   const api=carregar("app/api/admin/atendimento/[id]/route.ts",{...deps,"next/server":{NextResponse:Response},"@/lib/audit":{logAudit:async()=>{}},"@/lib/seguranca/limite":{limitar:async()=>({permitido:true}),respostaLimite:()=>Response.json({}, {status:429})},"@/lib/crmSetores":regras,"@/lib/setores":setores,"@/lib/atendimento":atendimento,"@/lib/atendimento-anexos-legado":anexosLegado,"@/lib/ia/config":{iaConfigurada:()=>false},"@/lib/ia/copiloto":{copiloto:async()=>null}});
@@ -61,6 +61,24 @@ function ambiente() {
     post: (b) => api.POST(new Request(url, { method: "POST", body: JSON.stringify(b) }), contexto),
   };
 }
+
+test("Papel da Caixa independe do setor e não autoriza o CRM Comercial", async () => {
+  const a = ambiente();
+  a.c.setor = "comercial";
+  a.como(a.juridico, ["juridico"]);
+  assert.equal((await a.get()).status, 403);
+  a.tab.atendimento_permissoes.push({user_id: a.juridico, papel: "administrador"});
+  const acesso = await (await a.get()).json();
+  assert.equal(acesso.papel, "administrador");
+  assert.equal(acesso.pode.lead, false);
+  a.como(a.juridico, ["juridico"], true);
+  assert.equal((await a.post({acao:"nota",texto:"teste"})).status, 403);
+  a.tab.atendimento_permissoes[0].papel = "bloqueado";
+  a.como(a.juridico, ["comercial"]);
+  assert.equal((await a.get()).status, 403);
+  assert.equal((await a.post({acao:"nota",texto:"teste"})).status, 403);
+  assert.equal(a.tab.atendimento_eventos.length, 0);
+});
 
 test("622 mensagens com horários empatados paginam em ordem estável, sem perder anexos nem misturar conversas", async () => {
   const a = ambiente();

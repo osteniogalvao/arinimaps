@@ -9,10 +9,10 @@ import { concluirTarefaDoEvento, marcarPrimeiroAtendimento } from "@/lib/central
 import { relatorioParaProprietario, resumoRelatorio, validarRelatorio } from "@/lib/visitas";
 import { urlDoSite } from "@/lib/compartilhar";
 
-async function contexto(id: string) {
+async function contexto(id: string, apenasEtapa = false) {
   const a = await ator();
   if (!a) return { erro: NextResponse.json({ error: "Sessão expirada." }, { status: 401 }) };
-  if (!(await podeOperarOportunidade(a, id))) {
+  if (a.somenteLeitura || (!(apenasEtapa && temSetor(a, "administrativo", "recepcao")) && !(await podeOperarOportunidade(a, id)))) {
     return { erro: NextResponse.json({ error: "Sem acesso a esta oportunidade." }, { status: 403 }) };
   }
   return { a };
@@ -27,10 +27,9 @@ async function evento(oppId: string, tipo: string, descricao: string, autor: str
 // PATCH: etapa | encaminhar | qualificar | perder
 export async function PATCH(request: Request, ctx: RouteContext<"/api/oportunidades/[id]">) {
   const { id } = await ctx.params;
-  const { a, erro } = await contexto(id);
-  if (erro) return erro;
-
   const body = await request.json().catch(() => ({}));
+  const { a, erro } = await contexto(id, body.acao === "etapa");
+  if (erro) return erro;
   const admin = supabaseAdmin();
   const { data: antes } = await admin.from("opportunities").select("etapa, property_id").eq("id", id).single();
   if (!antes) return NextResponse.json({ error: "Oportunidade não encontrada." }, { status: 404 });
@@ -81,14 +80,17 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/oportunida
     if (![...ETAPAS, "perdido"].includes(etapa as never)) {
       return NextResponse.json({ error: "Etapa inválida." }, { status: 400 });
     }
-    await admin.from("opportunities").update({ etapa }).eq("id", id);
+    const { data: alterada, error } = await admin.from("opportunities")
+      .update({ etapa, ...(etapa === "perdido" ? { motivo_perda: body.motivo ?? null } : {}) })
+      .eq("id", id).eq("etapa", antes.etapa).select("id").maybeSingle();
+    if (error) return NextResponse.json({ error: "Não foi possível salvar a etapa." }, { status: 500 });
+    if (!alterada) return NextResponse.json({ error: "Outro atendente alterou a etapa. Atualize o quadro." }, { status: 409 });
     await evento(id, "mudanca_etapa", `Etapa: ${ETAPA_LABEL[antes.etapa] ?? antes.etapa} → ${ETAPA_LABEL[etapa] ?? etapa}`, a!.userId);
     // imóvel acompanha o funil: proposta em diante = em negociação
     if (["proposta_enviada", "contraproposta", "negociacao", "aceite", "contrato"].includes(etapa)) {
       await admin.from("properties").update({ status: "em_negociacao" }).eq("id", antes.property_id).eq("status", "publicado");
     }
     if (etapa === "perdido") {
-      await admin.from("opportunities").update({ motivo_perda: body.motivo ?? null }).eq("id", id);
       await admin.from("properties").update({ status: "publicado" }).eq("id", antes.property_id).eq("status", "em_negociacao");
     }
     await logAudit({ user_id: a!.userId, acao: "oportunidade_etapa", entidade: "opportunities", entidade_id: id, opportunity_id: id, property_id: antes.property_id, dados_antes: { etapa: antes.etapa }, dados_depois: { etapa, motivo: body.motivo } });

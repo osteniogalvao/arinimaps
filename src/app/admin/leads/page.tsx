@@ -18,7 +18,7 @@ type Linha = {
 const UUID = /^[0-9a-f-]{36}$/i;
 
 export default async function AdminLeads({ searchParams }: PageProps<"/admin/leads">) {
-  const user = await exigirSetor("comercial");
+  const user = await exigirSetor("comercial", "administrativo", "recepcao");
   const sp = await searchParams;
   const um = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
   const visao = um("meus") === "1" ? "meus" : um("vencidos") === "1" ? "vencidos" : um("followup") === "1" ? "followup" : "todos";
@@ -93,7 +93,8 @@ export default async function AdminLeads({ searchParams }: PageProps<"/admin/lea
           ação, marcar visita, enviar propostas e fechar a venda.</>}
         acoes={<div className="flex flex-wrap gap-2">
           <BotaoLink href="/admin/leads/novo" seta={false}><Plus /> Novo lead</BotaoLink>
-          <BotaoLink href="/admin/funil" variante="contorno" seta={false}><Filter /> Funil</BotaoLink>
+          <BotaoLink href="/admin/leads/importados" variante="contorno" seta={false}>Leads importados</BotaoLink>
+          <BotaoLink href="/admin/leads/quadro" variante="contorno" seta={false}><Filter /> Funil</BotaoLink>
         </div>} />
 
       <Resumo itens={[
@@ -108,12 +109,12 @@ export default async function AdminLeads({ searchParams }: PageProps<"/admin/lea
         <Link href={`/admin/leads${qs({ meus: "1" })}`} className={aba(visao === "meus")}>Meus leads</Link>
         <Link href={`/admin/leads${qs({ followup: "1" })}`} className={aba(visao === "followup")}><CalendarClock className="size-4" /> Ações para hoje</Link>
         <Link href={`/admin/leads${qs({ vencidos: "1" })}`} className={aba(visao === "vencidos")}>Sem contato no prazo</Link>
-        <span className="ml-auto flex flex-wrap gap-3 text-sm">
+        {user.setores.includes("comercial") && <span className="ml-auto flex flex-wrap gap-3 text-sm">
           <Link href="/admin/leads/importar" className="inline-flex items-center gap-1.5 font-semibold text-verde hover:underline"><Upload className="size-4" /> Importar</Link>
           <a href={`/api/admin/crm-comercial/exportar${exportar.size ? `?${exportar}` : ""}`} className="inline-flex items-center gap-1.5 font-semibold text-verde hover:underline">
             <Download className="size-4" /> Exportar planilha
           </a>
-        </span>
+        </span>}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -225,7 +226,7 @@ export default async function AdminLeads({ searchParams }: PageProps<"/admin/lea
                   <p className="text-xs text-texto-2 tabular-nums">
                     {new Date(o.created_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
                   </p>
-                  <Link href={`/admin/oportunidades/${o.id}`}
+                  <Link href={`/admin/leads/ficha/${o.id}`}
                     className="inline-flex items-center gap-1.5 text-sm font-semibold text-verde hover:underline underline-offset-4">
                     Abrir oportunidade <ArrowRight className="size-4" />
                   </Link>

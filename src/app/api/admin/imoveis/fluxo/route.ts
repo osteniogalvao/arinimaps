@@ -31,7 +31,7 @@ async function avisarSetor(setor: string, titulo: string, texto: string, link: s
 
 export async function POST(request: Request) {
   const a = await ator();
-  if (!a?.ehArini) return erro("Restrito à equipe.", 403);
+  if (!a?.ehArini || a.somenteLeitura) return erro("Restrito à equipe.", 403);
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const admin = supabaseAdmin();
 
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
   try {
     switch (b.acao) {
       case "enviar":
-        exige("operacoes");
+        exige("operacoes", "administrativo");
         if (atual && atual !== "aprovado") return erro("O imóvel já está com o Marketing.");
         para = "enviado"; mud = { marketing_enviado_em: new Date().toISOString(), marketing_aprovado_em: null, marketing_aprovado_por: null };
         setorAviso = "marketing";
@@ -89,7 +89,12 @@ export async function POST(request: Request) {
       case "enviar_aprovacao":
         exige("marketing");
         if (!["em_producao", "ajustes", "enviado"].includes(atual ?? "")) return erro("Nada em produção para aprovar.");
-        if (!material.length) return erro("Suba pelo menos um material antes de pedir aprovação.");
+        if (!material.length) {
+          const pauta = await admin.from("crm_mkt_pautas").select("id").eq("property_id",p.id).maybeSingle();
+          const anexos = pauta.data && await admin.from("crm_mkt_arquivos").select("id",{count:"exact",head:true})
+            .eq("pauta_id",pauta.data.id).eq("ocultado",false).not("caminho","is",null);
+          if (!anexos?.count) return erro("Adicione um material ou anexe um arquivo à pauta antes de pedir aprovação.");
+        }
         para = "aguardando_aprovacao"; setorAviso = "diretoria";
         break;
       case "aprovar":
@@ -111,8 +116,11 @@ export async function POST(request: Request) {
     return erro(e instanceof Error ? e.message : "Sem permissão.", 403);
   }
   if (para !== atual) mud.marketing_status = para;
-  const { error: e2 } = await admin.from("properties").update(mud).eq("id", p.id);
+  const atualizar = admin.from("properties").update(mud).eq("id",p.id);
+  const { data: gravado, error: e2 } = await (atual === null ? atualizar.is("marketing_status",null) : atualizar.eq("marketing_status",atual))
+    .select("id").maybeSingle();
   if (e2) return erro("Não foi possível salvar.", 503);
+  if (!gravado) return erro("Outra pessoa alterou esta etapa. Atualize a ficha.",409);
   await admin.from("imovel_fluxo_eventos").insert({
     property_id: p.id, acao: String(b.acao), de_status: atual, para_status: para, autor: a.userId, para_setor: setorAviso,
     texto: b.acao === "material" ? `${mud.marketing_material ? (mud.marketing_material as Material[]).at(-1)?.titulo : ""}` : texto,

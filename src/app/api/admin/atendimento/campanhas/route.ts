@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { ator, temSetor, type Ator } from "@/lib/authz";
+import { temSetor, type Ator } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
-import { papelAtendimento, SETORES_ATENDIMENTO } from "@/lib/atendimento";
+import { atorAtendimento, papelAtendimento, SETORES_ATENDIMENTO } from "@/lib/atendimento";
 import { lerEmLotes } from "@/lib/supabase/lotes";
 import {
   limparPublicoDisparo, limparPublicoSite, noPublico,
@@ -24,23 +24,32 @@ const erro = (msg: string, status = 400) => NextResponse.json({ error: msg }, { 
 const CAMPOS = "id, nome, tipo, mensagem, publico, status, agendado_para, limite_dia, total, enviados, falhas, ultimo_envio_em, criado_por, created_at";
 
 async function podeCuidar(a: Ator) {
+  if (a.somenteLeitura) return false;
   if (temSetor(a, "diretoria", "marketing")) return true;
   return (await papelAtendimento(a)) !== "atendente";
 }
 
-type Contato = { telefone: string; nome: string | null; setor: string | null; perfil_tipo: string | null; etiquetas: string[] | null; ultima_entrada_em: string | null };
+type Contato = { telefone: string; nome: string | null; setor: string | null; perfil_tipo: string | null; etiquetas: string[] | null; ultima_entrada_em: string | null; status: string };
 
 async function publicoDe(p: PublicoDisparo) {
   const { data, error } = await lerEmLotes<Contato>((de, ate) => supabaseAdmin().from("atendimento_conversas")
-    .select("telefone, nome, setor, perfil_tipo, etiquetas, ultima_entrada_em")
+    .select("telefone, nome, setor, perfil_tipo, etiquetas, ultima_entrada_em, status")
     .not("ultima_entrada_em", "is", null).order("telefone").range(de, ate) as never, { maximo: 20_000 });
   if (error) throw new Error(error.message);
   const agora = Date.now();
-  return data.filter((c) => noPublico(c, p, agora));
+  const visiveis = data.filter(c => noPublico(c, p, agora));
+  const bloqueados = new Set<string>();
+  for (let i = 0; i < visiveis.length; i += 100) {
+    const lote = visiveis.slice(i, i + 100).map(c => c.telefone);
+    const r = await supabaseAdmin().from("atendimento_bloqueados").select("telefone").in("telefone", lote);
+    if (r.error) throw new Error("Falha ao verificar contatos bloqueados.");
+    for (const contato of r.data ?? []) bloqueados.add(contato.telefone);
+  }
+  return visiveis.filter(c => !bloqueados.has(c.telefone));
 }
 
 export async function GET() {
-  const a = await ator();
+  const a = await atorAtendimento();
   if (!a?.ehArini) return erro("Restrito à equipe.", 403);
   const { data, error } = await supabaseAdmin().from("atendimento_campanhas").select(CAMPOS).order("created_at", { ascending: false }).limit(200);
   if (error) return NextResponse.json({ error: falta0182(error.message) ? "Falta rodar a migration 0182 (Campanhas)." : "Falha ao carregar as campanhas.", campanhas: [] }, { status: falta0182(error.message) ? 200 : 500 });
@@ -48,7 +57,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const a = await ator();
+  const a = await atorAtendimento();
   if (!a?.ehArini) return erro("Restrito à equipe.", 403);
   if (!(await podeCuidar(a))) return erro("Campanhas ficam com a Diretoria, o Marketing e a recepção do atendimento.", 403);
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;

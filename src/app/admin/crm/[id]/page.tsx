@@ -3,8 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import { Settings } from "lucide-react";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirEquipe } from "@/lib/setores-servidor";
-import { setorPorId, type SetorId } from "@/lib/setores";
+import { setorPorId } from "@/lib/setores";
 import type { CampoCrm, Etapa, ItemCrm, Pipeline } from "@/lib/crmSetores";
+import { podeTrabalharNoFunil } from "@/lib/crmSetores";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
 import QuadroCrm from "@/components/crm-setores/QuadroCrm";
 import ConfigFunil from "@/components/crm-setores/ConfigFunil";
@@ -19,7 +20,7 @@ export default async function FunilDoSetor({ params, searchParams }: PageProps<"
   const { data: p } = await admin.from("crm_pipelines").select("*").eq("id", id).maybeSingle();
   if (!p) notFound();
   const pipeline = p as Pipeline;
-  if (!user.setores.includes(pipeline.setor as SetorId)) redirect(`/admin/crm`);
+  if (!podeTrabalharNoFunil(user.setores, pipeline)) redirect("/admin/crm");
   const diretoria = user.setores.includes("diretoria");
   const config = diretoria && sp.config === "1";
 

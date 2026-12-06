@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { recursoPorId, type Campo } from "@/lib/registros";
@@ -36,8 +37,8 @@ const TOM_STATUS: Record<string, "verde" | "ouro" | "critico" | "neutro" | "aler
  * Lista e formulário de um cadastro da Central (src/lib/registros.ts):
  * criar, editar em linha e executar as ações do fluxo (aprovar, emitir…).
  */
-export default function Registros({ recursoId, linhas, opcoes, podeEscrever, nomes = {}, imovelInicial }: {
-  imovelInicial?:string; recursoId: string; linhas: Linha[]; opcoes: Opcoes; podeEscrever: boolean; nomes?: Record<string, string>;
+export default function Registros({ recursoId, linhas, opcoes, podeEscrever, podeCriar = podeEscrever, nomes = {}, imovelInicial }: {
+  imovelInicial?:string; recursoId: string; linhas: Linha[]; opcoes: Opcoes; podeEscrever: boolean; podeCriar?: boolean; nomes?: Record<string, string>;
 }) {
   const r = recursoPorId(recursoId)!;
   const router = useRouter();
@@ -88,7 +89,7 @@ export default function Registros({ recursoId, linhas, opcoes, podeEscrever, nom
 
   return (
     <div className="space-y-4">
-      {podeEscrever && aberto !== "novo" && (
+      {podeCriar && aberto !== "novo" && (
         <button type="button" onClick={() => abrir()} className="btn-verde inline-flex items-center gap-1.5 px-4 py-2 text-sm">
           <Plus className="size-4" /> Nova {r.singular}
         </button>
@@ -141,7 +142,9 @@ export default function Registros({ recursoId, linhas, opcoes, podeEscrever, nom
                 <tr key={l.id} className={TR}>
                   <td className={TD}>
                     {r.codigo && <span className="mr-2 font-mono text-xs text-texto-2">{String(l[r.codigo] ?? "")}</span>}
-                    <span className="font-medium text-texto">{String(l[r.tituloColuna] ?? "—")}</span>
+                    {r.id === "corretores-equipe" ? <Link href={`/admin/corretores/${l.id}`} className="font-semibold text-verde hover:underline">{String(l[r.tituloColuna])}</Link> : r.id === "clientes-equipe" || r.id === "proprietarios-equipe"
+                      ? <Link href={`/admin/pessoas/${r.id === "clientes-equipe" ? "cliente" : "proprietario"}/${l.id}`} className="font-semibold text-verde hover:underline">{String(l[r.tituloColuna])}</Link>
+                      : <span className="font-medium text-texto">{String(l[r.tituloColuna] ?? "—")}</span>}
                     {typeof l.motivo === "string" && l.motivo && <span className="mt-0.5 block text-xs text-texto-2">Motivo: {l.motivo}</span>}
                     {typeof l.erro === "string" && l.erro && <span className="mt-0.5 block text-xs text-critico">{l.erro}</span>}
                     {typeof l.pdf_url === "string" && l.pdf_url && <a href={l.pdf_url} target="_blank" rel="noreferrer" className="mt-0.5 block text-xs font-semibold text-verde hover:underline">Baixar PDF</a>}

@@ -66,7 +66,7 @@ export default async function PainelCrm({ searchParams }: PageProps<"/admin/pain
     contar("oportunidades_oficiais", (q) => q.not("etapa", "in", FECHADAS)),
     contar("properties", (q) => q.eq("demonstracao", false).in("status", ["pendente", "em_analise"])),
     contar("properties", (q) => q.eq("marketing_status", "aguardando_aprovacao")),
-    contar("invoices", (q) => q.eq("status", "vencida")),
+    user.setores.includes("financeiro") ? contar("invoices", (q) => q.eq("status", "vencida")) : 0,
     Promise.all(ETAPAS.map((st) => contar("properties", (q) => q.eq("demonstracao", false).eq("status", st)).then((n) => [st, n] as const))),
     verFechamentos
       ? lerEmLotes<{ valor_final: number }>((de, ate) =>
@@ -145,7 +145,7 @@ export default async function PainelCrm({ searchParams }: PageProps<"/admin/pain
         { rotulo: "Leads ativos", valor: leads, icone: Users, href: pode("/admin/leads") },
         { rotulo: "Aprovações pendentes", valor: analise + marketing, icone: FileCheck2, destaque: analise + marketing > 0,
           href: pode("/admin/aprovacoes") ?? (user.setores.includes("operacoes") ? "/admin/setor/operacoes#imoveis" : pode("/admin/imoveis")), nota: `${analise} anúncio(s) · ${marketing} no marketing` },
-        { rotulo: "Contas vencidas", valor: vencidas, icone: CircleAlert, destaque: vencidas > 0, href: pode("/admin/financeiro") },
+        ...(user.setores.includes("financeiro") ? [{ rotulo: "Contas vencidas", valor: vencidas, icone: CircleAlert, destaque: vencidas > 0, href: pode("/admin/financeiro") }] : []),
       ]} />
 
       <div className="grid gap-5 lg:grid-cols-2">

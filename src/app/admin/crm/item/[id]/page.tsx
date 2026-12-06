@@ -2,8 +2,10 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirEquipe } from "@/lib/setores-servidor";
-import { SETORES, setorPorId, setoresDe, type SetorId } from "@/lib/setores";
+import { SETORES, setorPorId, setoresDe } from "@/lib/setores";
 import type { CampoCrm, Etapa, ItemCrm, Pipeline } from "@/lib/crmSetores";
+import { FUNIL_QUALIFICACAO, podeTrabalharNoFunil } from "@/lib/crmSetores";
+import ConverterQualificacao from "@/components/crm-comercial/ConverterQualificacao";
 import { CabecalhoPagina, Etiqueta } from "@/components/ui/Pagina";
 import { Secao } from "@/components/admin/Painel";
 import Conversa from "@/components/admin/Conversa";
@@ -21,7 +23,7 @@ export default async function ItemDoCrm({ params }: PageProps<"/admin/crm/item/[
   const { data: p } = await admin.from("crm_pipelines").select("*").eq("id", item.pipeline_id).maybeSingle();
   const pipeline = p as Pipeline;
   // quem recebeu o item por delegação abre a ficha mesmo sendo de outro setor (23/11/2026)
-  const doSetor = user.setores.includes(pipeline.setor as SetorId);
+  const doSetor = podeTrabalharNoFunil(user.setores, pipeline);
   if (!doSetor && item.responsavel !== user.id) redirect("/admin/crm");
 
   const [{ data: etapas }, { data: campos }, { data: eventos }, { data: equipe }] = await Promise.all([
@@ -52,10 +54,14 @@ export default async function ItemDoCrm({ params }: PageProps<"/admin/crm/item/[
           </Etiqueta>
         )}
         {item.property_id && <Link href={`/admin/imoveis/${item.property_id}`} className="text-verde hover:underline">Imóvel vinculado</Link>}
-        {item.opportunity_id && <Link href={`/admin/oportunidades/${item.opportunity_id}`} className="text-verde hover:underline">Oportunidade vinculada</Link>}
+        {item.opportunity_id && (user.setores.some(s => ["comercial", "financeiro", "juridico"].includes(s))
+          ? <Link href={`/admin/oportunidades/${item.opportunity_id}`} className="text-verde hover:underline">Oportunidade vinculada</Link>
+          : <span>Oportunidade vinculada ao funil de vendas</span>)}
       </div>
 
       {!doSetor && <p className="rounded-lg border border-ouro/40 bg-ouro/10 px-4 py-3 text-sm">Este item foi delegado a você pelo setor {setorPorId(pipeline.setor)?.nome ?? pipeline.setor}. Você pode atualizar, avançar, devolver ou encaminhar.</p>}
+      {pipeline.id === FUNIL_QUALIFICACAO && doSetor && !item.opportunity_id &&
+        <ConverterQualificacao id={item.id} comercial={user.setores.includes("comercial")} />}
       <ItemCrmDetalhe item={item} etapas={(etapas ?? []) as Etapa[]} campos={(campos ?? []) as CampoCrm[]} equipe={membros} setorDoFunil={pipeline.setor}
         funis={(funis ?? []).filter((f) => f.ativo !== false).map((f) => ({ id: f.id as string, nome: f.nome as string, setor: f.setor as string,
           setorNome: SETORES.find((x) => x.id === f.setor)?.nome ?? (f.setor as string) }))} />

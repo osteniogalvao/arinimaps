@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { ator } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { enviarArquivoWhatsapp, MetaErro } from "@/lib/meta";
 import { contatoSocial } from "@/lib/meta-mensagens";
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
-import { eventoAtendimento, falta0156, papelAtendimento, podeTriar, podeVer, type Conversa } from "@/lib/atendimento";
+import { atorAtendimento, eventoAtendimento, falta0156, papelAtendimento, podeTriar, podeVer, type Conversa } from "@/lib/atendimento";
 
 /**
  * Anexar arquivo e mandar áudio gravado no Atendimento (o CRM da Arini Negócios
@@ -24,7 +23,7 @@ function tipoDe(mime: string, gravado: boolean): "image" | "video" | "audio" | "
 }
 
 export async function POST(request: Request, ctx: RouteContext<"/api/admin/atendimento/[id]/arquivo">) {
-  const a = await ator();
+  const a = await atorAtendimento();
   if (!a?.ehArini) return NextResponse.json({ error: "Restrito à equipe." }, { status: 403 });
   if (a.somenteLeitura) return NextResponse.json({ error: "Acesso só de leitura." }, { status: 403 });
   const { id } = await ctx.params;

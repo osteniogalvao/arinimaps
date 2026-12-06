@@ -107,5 +107,5 @@ export const ORIGENS_LEAD: Record<string, string> = {
 export const SETOR_LABEL: Record<string, string> = {
   diretoria: "Diretoria", operacoes: "Operações (Captação)", comercial: "Comercial (Recepção / Leads)", financeiro: "Financeiro",
   juridico: "Jurídico", marketing: "Marketing", marketing_trafego: "Marketing · Tráfego", cartografia: "Cartografia",
-  suporte: "Suporte", seguranca: "Segurança",
+  suporte: "Suporte", seguranca: "Segurança", captacao: "Captação", administrativo: "Administrativo imobiliário", recepcao: "Recepção", locacao: "Locação",
 };

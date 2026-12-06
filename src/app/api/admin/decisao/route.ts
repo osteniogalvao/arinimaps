@@ -6,6 +6,7 @@ import { sendEmail, emailDoProfile } from "@/lib/notify";
 import { buscarEVincularPois } from "@/lib/overpass";
 import { casarDemandas } from "@/lib/demandas";
 import { setoresDe } from "@/lib/setores";
+import { somenteLeituraEquipe } from "@/lib/seguranca/equipe";
 import { mfaPendente } from "@/lib/authz";
 import { CAMPOS_REVISAO, CAMPOS_REVISAO_CARACTERISTICAS, CAMPO_REVISAO_LABEL, valorRevisao } from "@/lib/imovel/revisao";
 import { urlDoSite } from "@/lib/compartilhar";
@@ -71,15 +72,18 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: "Sessão expirada." }, { status: 401 });
 
   const admin = supabaseAdmin();
-  const { data: profile } = await admin.from("profiles").select("role, setores, ativo").eq("user_id", user.id).single();
+  const { data: profile } = await admin.from("profiles").select("role, setores, ativo, equipe_acesso").eq("user_id", user.id).single();
   const daEquipe = !!profile && profile.ativo === true && ["admin_central", "analista_arini"].includes(profile.role);
-  // aprovar e publicar é do setor de Operações (diretoria entra em todos)
-  if (!daEquipe || !setoresDe(profile.role, profile.setores as string[] | null).includes("operacoes") ||
-      (await mfaPendente(supabase, daEquipe))) {
-    return NextResponse.json({ error: "Decisões sobre anúncios e cadastros são do setor de Operações." }, { status: 403 });
+  if (!daEquipe || somenteLeituraEquipe(profile) || await mfaPendente(supabase, daEquipe)) {
+    return NextResponse.json({ error: "A decisão exige acesso operacional da equipe." }, { status: 403 });
   }
-
   const { alvo, id, acao, motivo } = await request.json().catch(() => ({}));
+  const setores = setoresDe(profile.role, profile.setores as string[] | null);
+  const aprovaCaptacao = alvo === "imovel" && setores.includes("administrativo")
+    && ["em_analise", "aprovado", "correcao", "complementar", "reprovado"].includes(acao);
+  if (!setores.includes("operacoes") && !aprovaCaptacao) {
+    return NextResponse.json({ error: "Seu setor não pode executar esta decisão." }, { status: 403 });
+  }
 
   // ---------- imóveis ----------
   if (alvo === "imovel") {
@@ -88,6 +92,9 @@ export async function POST(request: Request) {
     }
     const { data: antes } = await admin.from("properties").select("id, codigo, status, partner_id, modalidade, parent_property_id").eq("id", id).single();
     if (!antes) return NextResponse.json({ error: "Imóvel não encontrado." }, { status: 404 });
+    if (!setores.includes("operacoes") && !["pendente", "em_analise"].includes(antes.status)) {
+      return NextResponse.json({ error: "A Gerência decide na etapa de captação." }, { status: 409 });
+    }
 
     // Comprovação de propriedade: nada é aprovado nem publicado sem a Arini
     // ter conferido a matrícula (e, em imóvel de parceiro, a autorização do

@@ -22,7 +22,7 @@ const IMOVEL_ATIVO = ["aprovado", "publicado", "em_negociacao"];
  * quantos imóveis tem. A linha abre os imóveis daquele proprietário.
  */
 export default async function Proprietarios({ searchParams }: PageProps<"/admin/proprietarios">) {
-  await exigirSetor("operacoes", "comercial", "juridico");
+  await exigirSetor("operacoes", "administrativo", "comercial", "juridico");
   const sp = await searchParams;
   const q = termoBusca(sp.q);
   const admin = supabaseAdmin();

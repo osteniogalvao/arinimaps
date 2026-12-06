@@ -23,7 +23,7 @@ const HIST: Record<string, string> = { etapa: "Etapa", itbi: "ITBI", documento: 
 
 /** Ficha do contrato no Jurídico: etapa, documentos entregues, ITBI, prazos e histórico de movimentos. */
 export default async function ContratoJuridico({ params }: PageProps<"/admin/juridico/contratos/[id]">) {
-  const user = await exigirSetor("juridico", "diretoria", "comercial", "operacoes");
+  const user = await exigirSetor("juridico", "diretoria", "comercial", "operacoes", "administrativo");
   const { id } = await params;
   const admin = supabaseAdmin();
   const { data: c, error } = await admin.from("contratos_gerais")

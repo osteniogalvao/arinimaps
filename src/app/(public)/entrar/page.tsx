@@ -97,7 +97,7 @@ export default function Entrar() {
     const anuncia = podeAnunciar(role);
     if (volta && !carPendente) return volta;
     // equipe: escolhe entre o CRM e o sistema completo a cada entrada (Stenio, 27/11/2026)
-    return role === "admin_central" || role === "analista_arini" ? "/admin/escolher"
+    return role === "admin_central" || role === "analista_arini" ? "/admin"
       : entradaAtiva === "divulgador" ? "/divulgador"
       : carPendente && anuncia ? `/painel/novo?car=${encodeURIComponent(carPendente)}`
       : ["comprador", "consulta"].includes(role) ? "/mapa"

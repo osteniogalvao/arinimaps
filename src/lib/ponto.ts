@@ -65,3 +65,35 @@ export function diasAbonados(ajustes: { tipo: string; data: string; data_fim?: s
   }
   return out;
 }
+
+/** Intervalo fechado do relatório individual, limitado a um ano por consulta. */
+export function periodoPonto(inicio: string, fim: string) {
+  const dia = (s: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return NaN;
+    const ms = Date.parse(s + "T12:00:00Z");
+    return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,10) === s ? ms : NaN;
+  };
+  const de = dia(inicio), ate = dia(fim);
+  return Number.isFinite(de) && Number.isFinite(ate) && de <= ate && (ate - de) / 86_400_000 < 366;
+}
+
+export function espelhoPorPeriodo(inicio: string, fim: string, marcacoes: Marcacao[], jornada: Jornada, desconsideradas: Set<string>, abonos: Set<string>) {
+  if (!periodoPonto(inicio, fim)) return [];
+  const meses = new Map<string, Marcacao[]>();
+  for (const marcacao of marcacoes) {
+    const mes = diaSP(marcacao.marcado_em).slice(0,7);
+    const lista = meses.get(mes);
+    if (lista) lista.push(marcacao);
+    else meses.set(mes, [marcacao]);
+  }
+  const resultado: DiaEspelho[] = [];
+  const cursor = new Date(inicio.slice(0,7) + "-01T12:00:00Z");
+  const ultimoMes = new Date(fim.slice(0,7) + "-01T12:00:00Z");
+  while (cursor <= ultimoMes) {
+    const mes = cursor.toISOString().slice(0,7);
+    const dias = montarEspelho(mes, meses.get(mes) ?? [], jornada, desconsideradas, abonos).reverse();
+    resultado.push(...dias.filter((dia) => dia.data >= inicio && dia.data <= fim));
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  return resultado;
+}

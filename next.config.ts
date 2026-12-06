@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
+import { caminhosDoCrm } from "./src/lib/crm-redirecionamentos";
 
 const nextConfig: NextConfig = {
+  async redirects() {
+    return caminhosDoCrm.map(([source, destination]) => ({ source, destination, permanent: false }));
+  },
   experimental: {
     /**
      * O proxy (src/proxy.ts) intercepta a requisição para renovar a sessão do

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, FileText, Folder, FolderPlus, Search, Trash2, Upload } from "lucide-react";
 import { DOC_STATUS, MODOS, MODO_LABEL, type ModoId } from "@/lib/juridico-setor";
-import { chamar, rotaPainel } from "./api";
+import { chamar } from "./api";
 
 export type Pasta = { id: string; parent_id: string | null; nome: string; cor: string | null; apagado_em: string | null };
 export type Arquivo = { id: string; pasta_id: string | null; nome: string; url: string; modo: ModoId; status: string; tamanho: number | null; criado: string; por: string | null; apagado_em: string | null; lido?: boolean };
@@ -53,7 +53,7 @@ export default function ArvorePastas({ pastas, arquivos, podeEditar }: { pastas:
     const r = await fetch("/api/admin/juridico/documentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arquivo_id: id }) });
     const j = await r.json().catch(() => ({}));
     setLendo(null);
-    if (!r.ok) setErro(j.error ?? "Não foi possível abrir no editor."); else router.push(rotaPainel(`/admin/juridico/editor/${j.id}`));
+    if (!r.ok) setErro(j.error ?? "Não foi possível abrir no editor."); else router.push(`/admin/juridico/editor/${j.id}`);
   }
 
   const filhos = useMemo(() => {

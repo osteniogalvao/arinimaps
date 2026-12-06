@@ -1,3 +1,4 @@
+import { daCarteira, soCaptacoesProprias } from "@/lib/crm2/acesso-captacao";
 import { ator, temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { falha } from "@/lib/erros";
@@ -11,7 +12,7 @@ import type { SetorId } from "@/lib/setores";
  *    escreve precisa atuar no setor que assina a nota;
  *  · acao "captacao": captador (da equipe) e placa; Operações ou Comercial.
  */
-const SETORES_FICHA: SetorId[] = ["diretoria", "operacoes", "comercial", "financeiro", "juridico", "marketing", "marketing_trafego", "cartografia", "suporte", "seguranca"];
+const SETORES_FICHA: SetorId[] = ["diretoria", "operacoes", "comercial", "financeiro", "juridico", "marketing", "marketing_trafego", "cartografia", "suporte", "seguranca", "captacao", "administrativo"];
 const PLACAS = ["nao_colocada", "colocada", "retirada"];
 const semMigration = (m: string) => /imovel_observacoes|captador_user_id|placa_status/.test(m);
 
@@ -22,8 +23,8 @@ export async function POST(req: Request) {
   const b = await req.json().catch(() => null);
   if (!ehUuid(b?.id)) return falha(400, "imovel", "Imóvel inválido.");
   const admin = supabaseAdmin();
-  const { data: imovel } = await admin.from("properties").select("id, captador_user_id, placa_status").eq("id", b.id).maybeSingle();
-  if (!imovel) return falha(404, "imovel", "Imóvel não encontrado (ou falta rodar a migration 0176).");
+  const { data: imovel } = await admin.from("properties").select("id, captador_user_id, created_by, placa_status").eq("id", b.id).maybeSingle();
+  if (!imovel || (soCaptacoesProprias(a.setores) && !daCarteira(a.userId, imovel))) return falha(404, "imovel", "Imóvel não encontrado (ou falta rodar a migration 0176).");
 
   if (b.acao === "observacao") {
     const setor = String(b.setor ?? "") as SetorId;

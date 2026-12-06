@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { temSetor, type Ator } from "@/lib/authz";
+import { ator, temSetor, type Ator } from "@/lib/authz";
 import { telefoneWhatsapp } from "@/lib/meta";
 import { canalDoContato, contatoSocial, enviarPeloCanal } from "@/lib/meta-mensagens";
 import { notificar } from "@/lib/notificacoes";
@@ -39,6 +39,7 @@ export type Conversa = {
   adiada_ate?: string | null; adiada_em?: string | null;
   // 0185: prioridade, quem segue e quem silenciou
   prioridade?: Prioridade; participantes?: string[]; silenciada_por?: string[];
+  fila_equipe_id?: string | null; fila_caixa_id?: string | null;
 };
 
 export const PRIORIDADES = ["urgente", "alta", "normal", "baixa"] as const;
@@ -50,17 +51,46 @@ export function falta0156(msg: string | undefined) {
   return !!msg && /atendimento_|conversa_id|atendimento_recepcao|42P01|does not exist/.test(msg);
 }
 
-export async function papelAtendimento(a: Ator): Promise<PapelAtendimento> {
-  if (temSetor(a, "diretoria")) return "administrador";
+export type AtorDaCaixa = Ator & { administradorCaixa?: boolean; filasAtendimento?: string[] };
+
+/** O acesso à Caixa pode ser retirado sem desativar o usuário dos outros setores. */
+export async function atorAtendimento(): Promise<AtorDaCaixa | null> {
+  const a = await ator();
+  if (!a?.ehArini) return null;
+  if (temSetor(a, "diretoria")) return { ...a, administradorCaixa: true };
+  const db = supabaseAdmin();
+  const [permissao, membros] = await Promise.all([
+    db.from("atendimento_permissoes").select("papel").eq("user_id", a.userId).maybeSingle(),
+    db.from("atendimento_filas_membros").select("fila_id").eq("user_id", a.userId),
+  ]);
+  if (permissao.error || permissao.data?.papel === "bloqueado") return null;
+  return { ...a, administradorCaixa: permissao.data?.papel === "administrador", filasAtendimento: (membros.data ?? []).map(m => m.fila_id) };
+}
+
+export async function papelAtendimento(a: AtorDaCaixa): Promise<PapelAtendimento> {
+  if (!a.ehArini) return "atendente";
+  if (temSetor(a, "diretoria") || a.administradorCaixa) return "administrador";
   const { data } = await supabaseAdmin().from("profiles").select("atendimento_recepcao").eq("user_id", a.userId).maybeSingle();
   return data?.atendimento_recepcao ? "recepcao" : "atendente";
 }
 
-export function podeVer(a: Ator, papel: PapelAtendimento, c: Pick<Conversa, "setor" | "responsavel">) {
+export function podeVer(a: AtorDaCaixa, papel: PapelAtendimento, c: Pick<Conversa, "setor" | "responsavel" | "fila_equipe_id" | "fila_caixa_id">) {
   if (!a.ehArini) return false;
   if (papel === "administrador" || papel === "recepcao") return true;
   if (c.responsavel === a.userId) return true;
+  if (c.fila_equipe_id) return !!a.filasAtendimento?.includes(c.fila_equipe_id);
+  if (c.fila_caixa_id && a.filasAtendimento?.includes(c.fila_caixa_id)) return true;
   return !!c.setor && a.setores.includes(c.setor as SetorId);
+}
+
+export function filtroDaFila(a: AtorDaCaixa) {
+  const partes = [`responsavel.eq.${a.userId}`];
+  if (a.setores.length) partes.push(`and(fila_equipe_id.is.null,setor.in.(${a.setores.join(",")}))`);
+  if (a.filasAtendimento?.length) {
+    const ids = a.filasAtendimento.join(",");
+    partes.push(`fila_equipe_id.in.(${ids})`, `and(fila_equipe_id.is.null,fila_caixa_id.in.(${ids}))`);
+  }
+  return partes.join(",");
 }
 
 /**
@@ -69,8 +99,8 @@ export function podeVer(a: Ator, papel: PapelAtendimento, c: Pick<Conversa, "set
  * na caixa "Automático" e não na triagem (áudio do Stenio ao Carlos, 25/11/2026:
  * "o CRM não vai ficar bagunçado"; só vai para uma pessoa quando escolhe um setor).
  */
-export function naAutomatica(c: Pick<Conversa, "setor" | "responsavel" | "menu_enviado_em" | "menu_respondido_em"> & { ari_ativa_em?: string | null }) {
-  if (c.setor || c.responsavel) return false;
+export function naAutomatica(c: Pick<Conversa, "setor" | "responsavel" | "menu_enviado_em" | "menu_respondido_em"> & { ari_ativa_em?: string | null; fila_equipe_id?: string | null }) {
+  if (c.setor || c.responsavel || c.fila_equipe_id) return false;
   return !!c.ari_ativa_em || (!!c.menu_enviado_em && !c.menu_respondido_em);
 }
 

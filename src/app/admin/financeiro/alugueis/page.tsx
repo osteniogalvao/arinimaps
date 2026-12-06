@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AlertTriangle, CalendarClock, HandCoins, Percent } from "lucide-react";
+import { somenteLeituraEquipe } from "@/lib/seguranca/equipe";
 import { exigirSetor } from "@/lib/setores-servidor";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { formatBRLFinanceiro } from "@/lib/format";
@@ -23,7 +24,8 @@ const br = (d: string | null) => (d ? d.split("-").reverse().join("/") : "—");
 
 /** Gestão de aluguéis (migration 0157), no molde da Arini: parcela do inquilino, atraso e repasse ao proprietário. */
 export default async function Alugueis({ searchParams }: PageProps<"/admin/financeiro/alugueis">) {
-  await exigirSetor("financeiro", "diretoria");
+  const user = await exigirSetor("financeiro", "locacao", "administrativo", "juridico", "diretoria");
+  const podeGerir = !somenteLeituraEquipe(user) && user.setores.some((s) => ["financeiro", "locacao", "administrativo", "diretoria"].includes(s));
   const q = await searchParams;
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const mes = typeof q.mes === "string" && /^\d{4}-\d{2}$/.test(q.mes) ? q.mes : hoje.slice(0, 7);
@@ -62,7 +64,7 @@ export default async function Alugueis({ searchParams }: PageProps<"/admin/finan
       <CabecalhoPagina titulo="Aluguéis" eyebrow="Financeiro" />
       <p className="flex flex-wrap gap-4 text-sm">
         <Link href="/admin/registros/contratos-locacao" className={LINK_ACAO}>Contratos de locação ({contratos.count ?? 0} ativos)</Link>
-        <Link href="/admin/financeiro/caixa" className={LINK_ACAO}>Caixa e contas</Link>
+        {user.setores.includes("financeiro") && <Link href="/admin/financeiro/caixa" className={LINK_ACAO}>Caixa e contas</Link>}
       </p>
       <Indicadores itens={[
         { rotulo: `A receber em ${nomeMes}`, valor: formatBRLFinanceiro(soma(m.filter((x) => x.status !== "cancelado"), (x) => Number(x.valor))), icone: CalendarClock },
@@ -93,12 +95,12 @@ export default async function Alugueis({ searchParams }: PageProps<"/admin/finan
                 <td className={TD}><span className={p.status === "atrasado" ? "font-semibold text-critico" : ""}>{STATUS[p.status] ?? p.status}</span>{p.pago_em && <span className="block text-xs text-texto-2">em {br(p.pago_em)}</span>}</td>
                 <td className={TD}>
                   {p.status === "pago" ? <>{REPASSE[p.repasse_status]} {formatBRLFinanceiro(Number(p.valor_repasse ?? 0))}
-                    <span className="block text-xs text-texto-2">{p.repasse_status === "repassado" ? `em ${br(p.repasse_em)}` : `até ${br(p.repasse_vencimento)} · ${p.contrato?.proprietario_nome}${p.contrato?.proprietario_pix ? " · Pix " + p.contrato.proprietario_pix : ""}`}</span></> : "—"}
+                    <span className="block text-xs text-texto-2">{p.repasse_status === "repassado" ? `em ${br(p.repasse_em)}` : `até ${br(p.repasse_vencimento)} · ${p.contrato?.proprietario_nome}${podeGerir && p.contrato?.proprietario_pix ? " · Pix " + p.contrato.proprietario_pix : ""}`}</span></> : "—"}
                 </td>
-                <td className={TD}><AcoesParcela id={p.id} status={p.status} repasse={p.repasse_status} valor={Number(p.valor)} /></td>
+                <td className={TD}>{podeGerir && <AcoesParcela id={p.id} status={p.status} repasse={p.repasse_status} valor={Number(p.valor)} />}</td>
               </tr>
             ))}
-            {!parcelas.length && <tr><td colSpan={7} className="px-5 py-10 text-center text-texto-2">Nenhuma parcela aqui. Cadastre um contrato em “Contratos de locação”; as parcelas do mês saem sozinhas.</td></tr>}
+            {!parcelas.length && <tr><td colSpan={7} className="px-5 py-10 text-center text-texto-2">Nenhuma parcela neste período.</td></tr>}
           </tbody>
         </table>
       </div>

@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { Database } from "lucide-react";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirEquipe } from "@/lib/setores-servidor";
+import { somenteLeituraEquipe } from "@/lib/seguranca/equipe";
 import { recursoPorId } from "@/lib/registros";
 import { CabecalhoPagina, Vazio } from "@/components/ui/Pagina";
 import { aba, CAMPO_COMPACTO } from "@/components/admin/estilos";
@@ -15,7 +16,9 @@ export default async function PaginaRegistro({ params, searchParams }: PageProps
   if (!r) notFound();
   const user = await exigirEquipe();
   if (!r.ler.some((s) => user.setores.includes(s))) redirect(`/admin?sem_acesso=${r.ler[0]}`);
-  const podeEscrever = r.escrever.some((s) => user.setores.includes(s));
+  const leitura = somenteLeituraEquipe(user);
+  const podeEscrever = !leitura && r.escrever.some((s) => user.setores.includes(s));
+  const podeCriar = podeEscrever || (!leitura && r.criarTambem?.some((s) => user.setores.includes(s)) === true);
 
   const sp = await searchParams;
   const filtro = typeof sp.status === "string" ? sp.status : r.status?.abertos ? "abertos" : "todos";
@@ -23,6 +26,7 @@ export default async function PaginaRegistro({ params, searchParams }: PageProps
   const admin = supabaseAdmin();
 
   let consulta = admin.from(r.tabela).select("*").order(r.ordem.coluna, { ascending: !!r.ordem.asc }).limit(300);
+  if (r.id === "documentos-clientes") consulta = consulta.is("cliente_id",null);
   if (r.status && filtro === "abertos" && r.status.abertos) consulta = consulta.in(r.status.coluna, r.status.abertos);
   else if (r.status && filtro !== "todos") consulta = consulta.eq(r.status.coluna, filtro);
   if (q && r.busca?.length) {
@@ -98,7 +102,7 @@ export default async function PaginaRegistro({ params, searchParams }: PageProps
           </form>
         ) : null}
       </div>
-      <Registros key={imovelInicial??r.id} imovelInicial={imovelInicial} recursoId={r.id} linhas={(data ?? []) as Linha[]} opcoes={opcoes} podeEscrever={podeEscrever} nomes={nomes} />
+      <Registros key={imovelInicial??r.id} imovelInicial={imovelInicial} recursoId={r.id} linhas={(data ?? []) as Linha[]} opcoes={opcoes} podeCriar={podeCriar} podeEscrever={podeEscrever} nomes={nomes} />
     </div>
   );
 }

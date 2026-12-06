@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { procurarPessoaImobiliaria, idOrigemValido } from "@/lib/imovel/origem-negocios";
+import { notFound, redirect } from "next/navigation";
 import { ArrowRight, Building2, Mail, MessageCircle, Phone, Plus } from "lucide-react";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirSetor } from "@/lib/setores-servidor";
@@ -19,9 +20,17 @@ const DOC_STATUS: Record<string, string> = { pendente: "Pendente", entregue: "En
 
 /** Ficha do cliente: todas as negociações e a linha do tempo de contatos, juntas. */
 export default async function FichaCliente({ params }: PageProps<"/admin/clientes/[chave]">) {
-  await exigirSetor("comercial");
+
   const { chave } = await params;
   const alvo = decodeURIComponent(chave);
+  if(idOrigemValido(alvo)){
+    const user=await exigirSetor("comercial","administrativo","juridico","diretoria");
+    if(user.setores.some(s=>s==="administrativo"||s==="juridico"||s==="diretoria")){
+      const pessoa=await procurarPessoaImobiliaria(alvo,"cliente",true);
+      if(pessoa)redirect(`/admin/pessoas/cliente/${pessoa}`);
+    }
+    if(!user.setores.includes("comercial"))notFound();
+  } else await exigirSetor("comercial");
   const [{ clientes }, equipe] = await Promise.all([carteira(), equipeAtiva()]);
   const c = clientes.find((x) => x.chave === alvo);
   if (!c) notFound();
@@ -37,7 +46,7 @@ export default async function FichaCliente({ params }: PageProps<"/admin/cliente
   const fim8 = dig(c.telefone).slice(-8);
   const nomeLimpo = c.nome.replace(/[%_,()]/g, " ").trim();
   const { data: docsBrutos, error: semDocs } = await supabaseAdmin().from("crm_documentos_clientes")
-    .select("id, cliente_nome, cliente_telefone, tipo, descricao, link, status, created_at")
+    .select("id, cliente_nome, cliente_telefone, tipo, descricao, link, status, created_at").is("cliente_id",null)
     .or([`cliente_nome.ilike.${nomeLimpo}`, fim8.length === 8 ? `cliente_telefone.ilike.%${fim8.slice(-4)}%` : ""].filter(Boolean).join(","))
     .neq("status", "cancelado").order("created_at", { ascending: false }).limit(50);
   const documentos = (docsBrutos ?? []).filter((x) =>

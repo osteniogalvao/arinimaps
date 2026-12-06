@@ -18,7 +18,7 @@ export const metadata = { title: "Contratos do Jurídico" };
  * vencer fica em vermelho; ITBI pendente e documentos faltando aparecem no cartão.
  */
 export default async function ContratosJuridico({ searchParams }: PageProps<"/admin/juridico/contratos">) {
-  const user = await exigirSetor("juridico", "diretoria", "comercial", "operacoes");
+  const user = await exigirSetor("juridico", "diretoria", "comercial", "operacoes", "administrativo");
   const sp = await searchParams;
   const cat = typeof sp.cat === "string" ? sp.cat : "todos";
   const ver = sp.ver === "lista" ? "lista" : "quadro";

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Target } from "lucide-react";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirSetor } from "@/lib/setores-servidor";
@@ -33,7 +34,8 @@ function Barra({ feito, meta, dinheiro = false }: { feito: number; meta: number;
  * Diretoria define as metas; o Comercial acompanha.
  */
 export default async function Corretores({ searchParams }: PageProps<"/admin/corretores">) {
-  const user = await exigirSetor("comercial", "diretoria");
+  const user = await exigirSetor("comercial", "diretoria", "administrativo");
+  if (!user.setores.some(s=>s==="comercial"||s==="diretoria")) redirect("/admin/registros/corretores-equipe");
   const sp = await searchParams;
   const mes = typeof sp.mes === "string" && /^\d{4}-\d{2}-01$/.test(sp.mes) ? sp.mes : mesDe();
   const [ano, m] = mes.split("-").map(Number);
@@ -91,6 +93,7 @@ export default async function Corretores({ searchParams }: PageProps<"/admin/cor
         subtitulo={<>Leads recebidos, primeiros atendimentos, visitas realizadas, propostas e vendas de cada corretor em <b>{nomeMes}</b>.
           {diretoria ? " Clique em “Meta” para definir os números do mês." : " As metas são definidas pela Diretoria."}</>} />
       <div className="flex flex-wrap items-center gap-2">
+        {user.setores.some(s=>s==="administrativo"||s==="diretoria") && <Link href="/admin/registros/corretores-equipe" className={aba(false)}>Cadastro de corretores</Link>}
         <Link href={`/admin/corretores?mes=${mesAnt}`} className={aba(false)}>← Mês anterior</Link>
         <Link href="/admin/corretores" className={aba(mes === mesDe())}>Mês atual</Link>
         <Link href={`/admin/corretores?mes=${mesSeg}`} className={aba(false)}>Próximo mês →</Link>

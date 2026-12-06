@@ -44,6 +44,7 @@ function varrerFront(dir, achados = []) {
 // Rotas que, de propósito, não usam a sessão do Supabase: cada uma tem a sua
 // própria trava, conferida na revisão manual.
 const EXCECOES_AUTH = {
+  "/api/widget/[token]/[operacao]": "chat externo: instalação ativa, origem HTTPS exata, token de sessão do visitante vinculado à origem e à caixa, limites por IP e sessão",
   "/api/asaas/webhook": "token do webhook (ASAAS_WEBHOOK_TOKEN)",
   "/api/asaas/nfse-tecnologia": "token fiscal da conta Tecnologia, comparação em tempo constante e conciliação pela API do emitente",
   "/api/acesso": "senha de bloqueio do site, com limite por IP",
@@ -88,7 +89,7 @@ const LEITURA_PUBLICA_CONFERIDA = {
 
 // executarConsultaArea (src/lib/geo/consultaArea.ts) confere sessão, plano, cota e limite por dentro
 // sessaoCrm verifica o usuário no Supabase e a permissão do CRM privado.
-const AUTH = /\bator\(|executarConsultaArea\(|currentUser\(|auth\.getUser\(|sessaoCrm\(|exigirSetor\(|exigirEquipe\(|conferirRecurso\(|cookieValido\(|senhaConfere\(|ASAAS_WEBHOOK_TOKEN|asaas-access-token/;
+const AUTH = /\bator(?:Atendimento)?\(|executarConsultaArea\(|currentUser\(|auth\.getUser\(|sessaoCrm\(|exigirSetor\(|exigirEquipe\(|conferirRecurso\(|cookieValido\(|senhaConfere\(|ASAAS_WEBHOOK_TOKEN|asaas-access-token/;
 const LIMITE = /\blimitar\(|executarConsultaArea\(|fn_rate_limit|limiteMemoria\(|limitarMemoria\(|limiteLeituraMapa\(|rateLimit|respostaLimite\(/;
 const SQL_TEXTO = /\.query\(\s*`[^`]*\$\{|`\s*(select|insert|update|delete|with)\b[^`]*\$\{/i;
 const FILTRO_INTERPOLADO = /\.(or|filter|textSearch)\(\s*`[^`]*\$\{/;

@@ -13,7 +13,8 @@ const resumo = (p: PassoMacro, setores: { id: string; nome: string }[]) =>
   : PASSO_LABEL[p.tipo];
 
 /** Lista e editor das macros (0179). */
-export default function MacrosAtendimento({ setores }: { setores: { id: string; nome: string }[] }) {
+type Opcao = {id:string;nome:string};
+export default function MacrosAtendimento({ setores,pessoas,equipes }: { setores: Opcao[];pessoas:Opcao[];equipes:Opcao[] }) {
   const [macros, setMacros] = useState<Macro[]>([]);
   const [eu, setEu] = useState("");
   const [diretoria, setDiretoria] = useState(false);
@@ -46,7 +47,10 @@ export default function MacrosAtendimento({ setores }: { setores: { id: string; 
     setEditando({ ...editando, passos: l });
   };
   const novoPasso = (tipo: PassoMacro["tipo"]): PassoMacro =>
-    tipo === "mensagem" || tipo === "nota" || tipo === "etiqueta" ? { tipo, texto: "" }
+    tipo === "mensagem" || tipo === "nota" || tipo === "etiqueta" || tipo === "remover_etiqueta" ? { tipo, texto: "" }
+    : tipo === "prioridade" ? { tipo,valor:"normal" }
+    : tipo === "atribuir" ? { tipo,setor:setores[0]?.id||"",responsavel:pessoas[0]?.id||"" }
+    : tipo === "equipe" ? { tipo,equipe:equipes[0]?.id||"" }
     : tipo === "transferir" ? { tipo, setor: setores[0]?.id ?? "" } : { tipo };
 
   return (
@@ -59,7 +63,7 @@ export default function MacrosAtendimento({ setores }: { setores: { id: string; 
         <ul className="divide-y divide-linha">
           {macros.map((m) => (
             <li key={m.id}>
-              <button type="button" onClick={() => setEditando({ id: m.id, nome: m.nome, passos: m.passos, publica: m.publica, ativo: m.ativo })}
+              <button type="button" title={m.descricao ?? undefined} onClick={() => setEditando({ id: m.id, nome: m.nome, passos: m.passos, publica: m.publica, ativo: m.ativo })}
                 disabled={m.criado_por !== eu && !diretoria}
                 className={"flex w-full items-start gap-3 px-5 py-3 text-left transition-colors hover:bg-superficie-2 disabled:cursor-default disabled:hover:bg-transparent " + (editando?.id === m.id ? "bg-verde/10" : "")}>
                 <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-ouro/15 text-ouro"><Zap className="size-4" /></span>
@@ -103,9 +107,12 @@ export default function MacrosAtendimento({ setores }: { setores: { id: string; 
                   <textarea value={p.texto} onChange={(e) => mudarPasso(i, { ...p, texto: e.target.value })} rows={3} maxLength={4000} required
                     placeholder={p.tipo === "mensagem" ? "Texto que o cliente recebe" : "Nota que só a equipe vê"} className={CAMPO_COMPACTO + " mt-2 block w-full resize-y"} />
                 )}
-                {p.tipo === "etiqueta" && (
+                {(p.tipo === "etiqueta" || p.tipo === "remover_etiqueta") && (
                   <input value={p.texto} onChange={(e) => mudarPasso(i, { ...p, texto: e.target.value })} maxLength={40} required placeholder="Ex.: documentacao" className={CAMPO_COMPACTO + " mt-2 block w-full"} />
                 )}
+                {p.tipo==="prioridade" && <select aria-label="Prioridade" className={CAMPO_COMPACTO} value={p.valor} onChange={e=>mudarPasso(i,{...p,valor:e.target.value})}>{["baixa","normal","alta","urgente"].map(s=><option key={s}>{s}</option>)}</select>}
+                {p.tipo==="equipe" && <select aria-label="Equipe" required className={CAMPO_COMPACTO} value={p.equipe} onChange={e=>mudarPasso(i,{...p,equipe:e.target.value})}>{equipes.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select>}
+                {p.tipo==="atribuir" && <div className="grid gap-2 sm:grid-cols-2"><select aria-label="Setor" value={p.setor} onChange={e=>mudarPasso(i,{...p,setor:e.target.value})} className={CAMPO_COMPACTO}>{setores.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select><select aria-label="Responsável" required className={CAMPO_COMPACTO} value={p.responsavel} onChange={e=>mudarPasso(i,{...p,responsavel:e.target.value})}>{pessoas.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></div>}
                 {p.tipo === "transferir" && (
                   <div className="mt-2 grid gap-2 sm:grid-cols-2">
                     <select value={p.setor} onChange={(e) => mudarPasso(i, { ...p, setor: e.target.value })} className={CAMPO_COMPACTO} aria-label="Setor">

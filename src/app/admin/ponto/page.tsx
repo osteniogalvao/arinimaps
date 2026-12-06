@@ -85,6 +85,8 @@ export default async function Ponto({ searchParams }: PageProps<"/admin/ponto">)
       <Secao titulo="Espelho do mês" acao={
         <span className="flex flex-wrap gap-2">
           {meses.map((m) => <Link key={m} href={`/admin/ponto?mes=${m}`} className={aba(m === mes)}>{m.split("-").reverse().join("/")}</Link>)}
+          <Link href="/admin/ponto/historico" className="btn-contorno px-3 py-2 text-sm">Histórico da Arini Negócios</Link>
+          <Link href="/admin/ponto/relatorio" className="btn-contorno px-3 py-2 text-sm">Relatório por período</Link>
           <a href={`/api/admin/ponto/exportar?mes=${mes}`} className="btn-contorno inline-flex items-center gap-1.5 px-3 py-2 text-sm"><Download className="size-4" /> CSV</a>
         </span>
       }>

@@ -5,7 +5,7 @@ import { logAudit } from "@/lib/audit";
 import { concluirTarefaDoEvento } from "@/lib/central";
 import { notificar } from "@/lib/notificacoes";
 import { SETORES, SETOR_IDS, type SetorId } from "@/lib/setores";
-import { camposFaltando, extrasDoItem, normalizarDados, prazoDaEtapa, type CampoCrm, type Etapa } from "@/lib/crmSetores";
+import { camposFaltando, extrasDoItem, normalizarDados, podeTrabalharNoFunil, prazoDaEtapa, type CampoCrm, type Etapa } from "@/lib/crmSetores";
 
 /**
  * Motor de CRM por setor (migration 0069). Configuração (funil, etapas e
@@ -27,7 +27,7 @@ async function pipelineDoSetor(a: Ator, pipelineId: string) {
   const { data, error } = await supabaseAdmin().from("crm_pipelines").select("id, setor").eq("id", pipelineId).maybeSingle();
   if (error) throw new Erro("Falha ao consultar o funil.", 503);
   if (!data) throw new Erro("Funil não encontrado.", 404);
-  if (!temSetor(a, data.setor as SetorId)) throw new Erro("Você não atua no setor deste funil.", 403);
+  if (!podeTrabalharNoFunil(a.setores, data)) throw new Erro("Você não atua no setor deste funil.", 403);
   return data;
 }
 
@@ -66,7 +66,7 @@ async function evento(itemId: string, tipo: string, autor: string, texto: string
 export async function POST(request: Request) {
   try {
     const a = await ator();
-    if (!a?.ehArini) throw new Erro("Restrito à equipe.", 403);
+    if (!a?.ehArini || a.somenteLeitura) throw new Erro("Restrito à equipe com acesso de edição.", 403);
     const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const acao = String(b.acao ?? "");
     const admin = supabaseAdmin();

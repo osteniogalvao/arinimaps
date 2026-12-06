@@ -71,6 +71,7 @@ export default async function PontoEquipe() {
                 <span className="font-medium text-texto">{m.nome || "—"}</span>
                 <span className="flex items-center gap-3 text-sm">
                   <span className="tabular-nums text-texto-2">{marcHoje.get(m.user_id)?.join(" · ") ?? "sem marcação hoje"}</span>
+                  <a href={`/admin/ponto/relatorio?user=${m.user_id}`} className="text-xs font-semibold text-verde hover:underline">Relatório por período</a>
                   <a href={`/api/admin/ponto/exportar?mes=${mes}&user=${m.user_id}`} className="inline-flex items-center gap-1 text-xs font-semibold text-verde hover:underline"><Download className="size-3.5" /> Espelho</a>
                   <a href={`/api/admin/ponto/exportar?mes=${mes}&user=${m.user_id}&formato=marcacoes`} className="text-xs font-semibold text-verde hover:underline">Marcações</a>
                 </span>

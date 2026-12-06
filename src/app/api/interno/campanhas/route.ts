@@ -48,12 +48,14 @@ export async function POST(request: Request) {
   const hoje = inicioDoDia(), ontem = new Date(Date.now() - 86_400_000).toISOString();
 
   for (const c of campanhas ?? []) {
-    const { count: hojeJa } = await db.from("atendimento_campanha_alvos").select("id", { count: "exact", head: true })
+    const { count: hojeJa, error: erroLimite } = await db.from("atendimento_campanha_alvos").select("id", { count: "exact", head: true })
       .eq("campanha_id", c.id).eq("status", "enviado").gte("enviado_em", hoje);
+    if (erroLimite) continue;
     let resta = Math.max(0, c.limite_dia - (hojeJa ?? 0));
     let ok = 0, ruim = 0;
     while (resta > 0 && rodada < POR_RODADA && Date.now() - inicio < 70_000) {
-      const { data: r } = await db.rpc("fn_campanha_reservar", { p_campanha: c.id });
+      const { data: r, error: erroReserva } = await db.rpc("fn_campanha_reservar", { p_campanha: c.id });
+      if (erroReserva) break;
       const alvo = (r as { alvo: string; telefone: string; nome: string | null }[] | null)?.[0];
       if (!alvo) {
         await db.from("atendimento_campanhas").update({ status: "concluida", updated_at: new Date().toISOString() }).eq("id", c.id).eq("status", "enviando");
@@ -62,13 +64,20 @@ export async function POST(request: Request) {
       const marcar = (status: string, erro: string | null) =>
         db.from("atendimento_campanha_alvos").update({ status, erro, enviado_em: status === "enviado" ? new Date().toISOString() : null }).eq("id", alvo.alvo);
       // pediu para sair depois de a lista ser montada, ou já recebeu campanha nas últimas 24 h
-      const { data: conversa } = await db.from("atendimento_conversas").select("id, etiquetas").eq("telefone", alvo.telefone).maybeSingle();
+      if (rodada > 0) await pausa();
+      const [contato, bloqueio] = await Promise.all([
+        db.from("atendimento_conversas").select("id, etiquetas").eq("telefone", alvo.telefone).maybeSingle(),
+        db.from("atendimento_bloqueados").select("telefone").eq("telefone", alvo.telefone).maybeSingle(),
+      ]);
+      if (contato.error || bloqueio.error) { await marcar("pendente", null); break; }
+      if (bloqueio.data || !contato.data) { await marcar("pulado", "contato bloqueado ou indisponível"); continue; }
+      const conversa = contato.data;
       if ((conversa?.etiquetas ?? []).includes(ETIQUETA_SEM_CAMPANHAS)) { await marcar("pulado", "pediu para não receber"); continue; }
-      const { count: recente } = await db.from("atendimento_campanha_alvos").select("id", { count: "exact", head: true })
+      const { count: recente, error: erroRecente } = await db.from("atendimento_campanha_alvos").select("id", { count: "exact", head: true })
         .eq("telefone", alvo.telefone).eq("status", "enviado").gte("enviado_em", ontem);
+      if (erroRecente) { await marcar("pendente", null); break; }
       if (recente) { await marcar("pulado", "já recebeu campanha nas últimas 24 h"); continue; }
 
-      if (rodada > 0) await pausa();
       rodada++;
       const texto = personalizar(c.mensagem, alvo.nome) + RODAPE_DISPARO;
       try {

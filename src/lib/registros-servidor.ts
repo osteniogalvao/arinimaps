@@ -99,4 +99,5 @@ export const antesCriar = (recurso: string) => ANTES_CRIAR[recurso] ?? null;
 export const depoisCriar = (recurso: string) => DEPOIS_CRIAR[recurso] ?? null;
 
 export const podeLer = (a: Ator | null, r: Recurso) => temSetor(a, ...r.ler);
-export const podeEscrever = (a: Ator | null, r: Recurso) => temSetor(a, ...r.escrever);
+export const podeEscrever = (a: Ator | null, r: Recurso) => !a?.somenteLeitura && temSetor(a, ...r.escrever);
+export const podeCriar = (a: Ator | null, r: Recurso) => podeEscrever(a, r) || (!a?.somenteLeitura && temSetor(a, ...(r.criarTambem ?? [])));

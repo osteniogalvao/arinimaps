@@ -1,19 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirSetor } from "@/lib/setores-servidor";
 import { logAudit } from "@/lib/audit";
 
-/** Marca (ou desmarca) um imóvel do CRM antigo como já trazido para o sistema novo. */
-export async function marcarTrazido(form: FormData) {
-  const user = await exigirSetor("operacoes", "comercial");
-  const id = String(form.get("id") ?? "");
-  const desfazer = form.get("desfazer") === "1";
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
-  await supabaseAdmin().from("crm_antigo_registros")
-    .update(desfazer ? { trazido_em: null, trazido_por: null } : { trazido_em: new Date().toISOString(), trazido_por: user.id })
-    .eq("tabela", "properties").eq("id_antigo", id);
-  await logAudit({ acao: desfazer ? "crm_antigo_imovel_desmarcado" : "crm_antigo_imovel_trazido", entidade: "crm_antigo_registros", entidade_id: id, user_id: user.id });
+export async function abrirNaCaptacao(form: FormData) {
+  const user = await exigirSetor("operacoes", "administrativo", "comercial", "diretoria");
+  if (user.equipe_acesso === "leitura") redirect("/admin/crm-antigo?falha=permissao");
+  const origem = String(form.get("id") ?? "");
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(origem)) redirect("/admin/crm-antigo?falha=origem");
+  const { data, error } = await supabaseAdmin().rpc("fn_crm_importar_captacao", { p_origem: origem, p_autor: user.id, p_confirmar_titulo: form.get("confirmar_titulo") === "on" });
+  if (error || !data) redirect("/admin/crm-antigo?falha=" + (error?.message.includes("Confira a correspondência") ? "conferencia" : "importacao"));
+  await logAudit({ user_id: user.id, acao: "crm_negocios_imovel_reconciliado", entidade: "properties", entidade_id: data, property_id: data });
   revalidatePath("/admin/crm-antigo");
+  redirect(`/admin/captacao/${data}`);
 }

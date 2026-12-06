@@ -1,3 +1,4 @@
+import { daCarteira, soCaptacoesProprias } from "@/lib/crm2/acesso-captacao";
 import { ator, temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
@@ -13,16 +14,20 @@ import { ACEITA, conferirArquivo } from "@/lib/seguranca/arquivos";
 const erro = (msg: string, status = 400) => Response.json({ error: msg }, { status });
 const MAX_FOTOS = 40;
 
-async function permitido() {
+async function permitido(id: string) {
   const a = await ator();
   if (!a?.ehArini) return null;
-  if (a.somenteLeitura || !temSetor(a, "operacoes", "marketing", "comercial")) return null;
+  if (a.somenteLeitura || !temSetor(a, "operacoes", "marketing", "comercial", "administrativo", "captacao")) return null;
+  if (soCaptacoesProprias(a.setores) && !a.setores.includes("marketing")) {
+    const { data: imovel } = await supabaseAdmin().from("properties").select("created_by,captador_user_id").eq("id", id).maybeSingle();
+    if (!imovel || !daCarteira(a.userId, imovel)) return null;
+  }
   return a;
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const a = await permitido();
+  const a = await permitido(id);
   if (!a) return erro("Sem permissão para mexer nas fotos.", 403);
   const admin = supabaseAdmin();
   const { data: p } = await admin.from("properties").select("id").eq("id", id).maybeSingle();
@@ -50,7 +55,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const a = await permitido();
+  const a = await permitido(id);
   if (!a) return erro("Sem permissão para mexer nas fotos.", 403);
   const b = await req.json().catch(() => ({}));
   const admin = supabaseAdmin();
@@ -63,7 +68,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
 export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const a = await permitido();
+  const a = await permitido(id);
   if (!a) return erro("Sem permissão para mexer nas fotos.", 403);
   const b = await req.json().catch(() => ({}));
   const admin = supabaseAdmin();

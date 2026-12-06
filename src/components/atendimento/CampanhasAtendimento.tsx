@@ -193,6 +193,11 @@ export default function CampanhasAtendimento({ setores, perfis }: { setores: Opc
                 <legend className="px-1 text-sm font-semibold text-texto"><Users className="mr-1 inline size-4" /> Público</legend>
                 <p className="text-xs text-texto-2">Só contatos que já escreveram para a ARINI pelo WhatsApp. Quem pediu para sair (etiqueta sem-campanhas) nunca recebe.
                   {!editavelPublico && " O público foi fechado quando a campanha entrou na fila."}</p>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={form.disparo.somente_abertas === true} onChange={e => {
+                    setForm({ ...form, disparo: { ...form.disparo, somente_abertas: e.target.checked } }); setPrevia(null);
+                  }} /> Somente conversas abertas ou aguardando resposta
+                </label>
                 <div><span className={ROTULO}>Setor da conversa (nenhum = todos)</span>
                   <Escolhas opcoes={[{ id: "central", nome: "Caixa central" }, ...setores]} marcados={form.disparo.setores} mudar={(v) => { setForm({ ...form, disparo: { ...form.disparo, setores: v } }); setPrevia(null); }} />
                 </div>

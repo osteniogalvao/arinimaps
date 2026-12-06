@@ -57,12 +57,13 @@ async function criar(e: Entrada, autor: string) {
  */
 export async function POST(request: Request) {
   const a = await ator();
-  if (!temSetor(a, "comercial", "diretoria")) return NextResponse.json({ error: "Só o Comercial cadastra leads." }, { status: 403 });
+  if (a?.somenteLeitura || !temSetor(a, "comercial", "recepcao", "administrativo")) return NextResponse.json({ error: "Seu perfil não permite cadastrar leads." }, { status: 403 });
   const limite = await limitar(`crm:lead:${a!.userId}`, 30, 600);
   if (!limite.permitido) return respostaLimite(limite, "cadastro");
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
   if (Array.isArray(b.linhas)) {
+    if (!temSetor(a, "comercial")) return NextResponse.json({ error: "A importação em lote é do Comercial." }, { status: 403 });
     if (b.linhas.length > 500) return NextResponse.json({ error: "Importe no máximo 500 leads por vez." }, { status: 400 });
     let criados = 0;
     const erros: { linha: number; erro: string }[] = [];

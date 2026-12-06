@@ -9,6 +9,14 @@ export type CampoCrm = {
   opcoes: string[]; exigido_desde: string | null; ordem: number;
 };
 export type Pipeline = { id: string; setor: string; nome: string; descricao: string | null; ativo: boolean };
+
+export const FUNIL_QUALIFICACAO = "8da1f2c6-89d3-4fa7-842d-52659b77eb48";
+
+export function podeTrabalharNoFunil(setores: readonly string[], pipeline: Pick<Pipeline, "id" | "setor">) {
+  return setores.includes(pipeline.setor) ||
+    (pipeline.id === FUNIL_QUALIFICACAO && pipeline.setor === "comercial" &&
+      setores.some(setor => setor === "recepcao" || setor === "administrativo"));
+}
 export type ItemCrm = {
   id: string; codigo: string; pipeline_id: string; etapa_id: string | null; titulo: string; descricao: string | null;
   responsavel: string | null; dados: Record<string, unknown>; prazo_etapa: string | null; entrou_etapa_em: string;

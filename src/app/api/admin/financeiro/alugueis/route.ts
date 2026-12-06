@@ -4,7 +4,7 @@ import { ator, temSetor } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 
 /**
- * Parcelas de aluguel (migration 0157). Financeiro e Diretoria.
+ * Parcelas de aluguel (migration 0157). Baixas e repasses são registros contábeis.
  *   { id, acao: "pagar", valor?, data? }      inquilino pagou (vira entrada no caixa)
  *   { id, acao: "desfazer_pagamento" }        estorna a entrada
  *   { id, acao: "repassar", data? }           repasse ao proprietário (vira saída)
@@ -24,7 +24,7 @@ const erro = (msg: string, status = 400) => NextResponse.json({ error: msg }, { 
 
 export async function POST(request: Request) {
   const a = await ator();
-  if (!temSetor(a, "financeiro", "diretoria")) return erro("Restrito ao Financeiro.", 403);
+  if (a?.somenteLeitura || !temSetor(a, "financeiro", "locacao", "administrativo", "diretoria")) return erro("Sem permissão para gerir aluguéis.", 403);
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const admin = supabaseAdmin();
 

@@ -2,7 +2,6 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { exigirEquipe } from "@/lib/setores-servidor";
 import type { SetorId } from "@/lib/setores";
-import { setoresDaTela } from "./menu";
 
 /**
  * Perfil no formato do CRM da Arini Negócios (profile.nome, is_admin_central…)
@@ -37,10 +36,9 @@ export async function perfilCrm2(): Promise<PerfilCrm2> {
  * Trava da página: equipe e (se a tela pede) um dos setores. Sem setor, volta
  * para o Dashboard do CRM 2 com o aviso, como o requireSector do antigo.
  */
-export async function exigirCrm2(setores: SetorId[] | string = []): Promise<PerfilCrm2> {
+export async function exigirCrm2(setores: SetorId[] = []): Promise<PerfilCrm2> {
   const p = await perfilCrm2();
-  const exigidos = typeof setores === "string" ? setoresDaTela(setores) : setores;
-  if (exigidos.length && !exigidos.some((s) => p.setores.includes(s))) redirect("/crm2?error=forbidden");
+  if (setores.length && !setores.some((s) => p.setores.includes(s))) redirect(`/admin?sem_acesso=${setores[0]}`);
   return p;
 }
 

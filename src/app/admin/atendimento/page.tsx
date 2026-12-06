@@ -1,8 +1,7 @@
 import { redirect } from "next/navigation";
-import { ator, temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
-import { falta0156, papelAtendimento, podeVer, type Conversa } from "@/lib/atendimento";
+import { atorAtendimento, falta0156, filtroDaFila, papelAtendimento, podeVer, type Conversa } from "@/lib/atendimento";
 import { textoSemEnderecoDoAnexo } from "@/lib/atendimento-anexos-legado";
 import { caixasDoAtendimento } from "@/lib/atendimento-caixas";
 import InboxAtendimento from "@/components/atendimento/InboxAtendimento";
@@ -15,7 +14,7 @@ export const metadata = { title: "Atendimento" };
  * atendimento do CRM da Arini Negócios Imobiliários.
  */
 export default async function Atendimento({ searchParams }: PageProps<"/admin/atendimento">) {
-  const a = await ator();
+  const a = await atorAtendimento();
   if (!a) redirect("/entrar");
   if (!a.ehArini) redirect("/");
   const q = await searchParams;
@@ -47,17 +46,15 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
 
   const tamanho = 150;
   const solicitada = typeof q.pagina === "string" && /^[1-9]\d{0,5}$/.test(q.pagina) ? Number(q.pagina) : 1;
-  let consulta = admin.from("atendimento_fila_consulta").select("*", { count: "exact" });
-  if (!triagem) {
-    consulta = a.setores.length
-      ? consulta.or(`responsavel.eq.${a.userId},setor.in.(${a.setores.join(",")})`)
-      : consulta.eq("responsavel", a.userId);
-  }
+  let consulta = admin.from("atendimento_fila_operacional").select("*", { count: "exact" });
+  if (!triagem) consulta = consulta.or(filtroDaFila(a));
   if (caixa === "resolvidas") consulta = consulta.eq("status", "resolvida");
   else consulta = consulta.neq("status", "resolvida");
   if (caixa === "minhas") consulta = consulta.eq("responsavel", a.userId);
-  else if (caixa === "central" || caixa === "automatico") consulta = consulta.is("setor", null).is("responsavel", null).eq("automatica", caixa === "automatico");
+  else if (caixa === "central" || caixa === "automatico") consulta = consulta.is("fila_equipe_id", null).is("setor", null).is("responsavel", null).eq("automatica", caixa === "automatico");
   else if (caixa.startsWith("setor:")) consulta = consulta.eq("setor", caixa.slice(6));
+  else if (caixa.startsWith("caixa:")) consulta = consulta.eq("fila_caixa_id", caixa.slice(6));
+  else if (caixa.startsWith("equipe:")) consulta = consulta.eq("fila_equipe_id", caixa.slice(7));
   if (caixa !== "resolvidas") consulta = consulta.eq("adiada", caixa === "adiadas");
   if (busca) {
     const digitos = busca.replace(/\D/g, "");
@@ -96,7 +93,7 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
   const aberta = typeof q.conversa === "string" && /^[0-9a-f-]{36}$/i.test(q.conversa) ? q.conversa : null;
 
   return (
-    <InboxAtendimento papel={papel} triagem={triagem} diretoria={temSetor(a, "diretoria")} caixas={caixas} caixa={caixa}
+    <InboxAtendimento papel={papel} triagem={triagem} diretoria={papel === "administrador"} caixas={caixas} caixa={caixa}
       pagina={solicitada} paginas={Math.ceil((count ?? 0) / tamanho)} total={count ?? conversas.length}
       busca={busca} filtros={filtros} etiquetas={[...emUso].sort()} conversas={conversas} nomes={Object.fromEntries(nomeDe)} aberta={aberta} perfil={sem0185 ? undefined : meuPerfil} />
   );

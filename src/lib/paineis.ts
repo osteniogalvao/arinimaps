@@ -1,27 +1,4 @@
-/**
- * Os dois painéis da Central (pedido do Stenio, 27/11/2026): ao entrar, quem
- * é da equipe escolhe entre
- *
- *  - "CRM Arini Brasil": só o CRM, com o menu no jeito do CRM da Arini
- *    Negócios (lista curta e plana, na mesma ordem: Dashboard, Captação,
- *    Marketing, Imóveis, Proprietários…), filtrado pelos setores da pessoa;
- *  - "Atendimento": só o atendimento (caixa de entrada, chat, contatos,
- *    campanhas…), com o menu lateral do atendimento antigo (01/12/2026);
- *  - "Sistema completo": o resto da Central, sem as telas do CRM.
- *
- * A escolha fica num cookie e só muda o MENU. A trava de acesso continua em
- * cada página (exigirSetor), então o menu nunca libera o que o setor não pode.
- * Sem dependência de servidor: usado pela casca (cliente) e pelas páginas.
- */
-
 import type { SetorId } from "./setores";
-
-export type Painel = "crm" | "atendimento" | "sistema";
-export const COOKIE_PAINEL = "arini_painel";
-export const painelValido = (v: unknown): Painel | null => (v === "crm" || v === "atendimento" || v === "sistema" ? v : null);
-
-/** Início de cada painel. */
-export const INICIO_PAINEL: Record<Painel, string> = { crm: "/admin/painel-crm", atendimento: "/admin/atendimento", sistema: "/admin" };
 
 /**
  * Painel do Atendimento (pedido do Stenio, 01/12/2026, igual à Arini
@@ -82,10 +59,13 @@ export const MENU_CRM: ItemCrm[] = [
 export type Aba = { href: string; rotulo: string; setores: SetorId[] };
 export const ABAS_CRM: Record<string, Aba[]> = {
   "/admin/imoveis": [
+    { href: "/admin/captacao", rotulo: "Captações", setores: ["captacao", "operacoes", "administrativo"] },
+    { href: "/admin/imoveis/disponibilidade", rotulo: "Disponibilidade", setores: ["operacoes", "administrativo"] },
     { href: "/admin/imoveis", rotulo: "Captação", setores: ["operacoes"] },
     { href: "/admin/crm-antigo", rotulo: "Do CRM antigo", setores: ["operacoes", "comercial"] },
   ],
   "/admin/marketing/fluxo": [
+    { href: "/admin/marketing/imoveis", rotulo: "Produção por imóvel", setores: ["marketing", "operacoes", "administrativo"] },
     { href: "/admin/marketing/fluxo", rotulo: "Imóveis para divulgar", setores: ["marketing", "operacoes", "diretoria"] },
     { href: "/admin/marketing/tags", rotulo: "Integrações", setores: ["marketing", "marketing_trafego"] },
   ],
@@ -97,6 +77,7 @@ export const ABAS_CRM: Record<string, Aba[]> = {
   // Setor 02 Jurídico (documentos do Carlos, 02/12/2026): Painel, Entrada / A conferir,
   // Contratos (quadro e lista por categoria), Documentos (pastas), Prazos e LGPD
   "/admin/juridico": [
+    { href: "/admin/juridico/imoveis", rotulo: "Análise por imóvel", setores: ["juridico", "operacoes", "administrativo"] },
     { href: "/admin/juridico", rotulo: "Painel", setores: ["juridico"] },
     { href: "/admin/juridico/entrada", rotulo: "A conferir", setores: ["juridico", "diretoria"] },
     { href: "/admin/juridico/contratos", rotulo: "Contratos", setores: ["juridico", "comercial", "operacoes", "diretoria"] },
@@ -109,6 +90,7 @@ export const ABAS_CRM: Record<string, Aba[]> = {
     { href: "/admin/registros/contratos", rotulo: "Cadastrar contrato", setores: ["juridico", "comercial", "operacoes", "diretoria"] },
   ],
   "/admin/leads": [
+    { href: "/admin/leads/quadro", rotulo: "Quadro por etapa", setores: ["comercial", "recepcao", "administrativo"] },
     { href: "/admin/leads", rotulo: "Leads", setores: ["comercial"] },
     { href: "/admin/funil", rotulo: "Funil", setores: ["comercial"] },
     { href: "/admin/cadastros-parados", rotulo: "Cadastros parados", setores: ["comercial", "financeiro"] },
@@ -148,30 +130,6 @@ export function maeDaAba(caminho: string): string | null {
 /** Abas visíveis para quem tem estes setores (Diretoria vê todas). */
 export function abasPara(mae: string, setores: SetorId[]): Aba[] {
   return (ABAS_CRM[mae] ?? []).filter((a) => a.setores.length === 0 || a.setores.some((s) => setores.includes(s)));
-}
-
-/**
- * Telas que moram no CRM: somem do menu do Sistema completo. Chat da equipe,
- * ponto, notificações, tarefas e os CRMs dos setores são de todos e ficam nos
- * dois painéis.
- */
-export const TELAS_CRM = new Set(
-  [...MENU_CRM.map((i) => i.href), ...Object.values(ABAS_CRM).flat().map((a) => a.href)]
-    .filter((h) => !["/admin/chat", "/admin/ponto", "/admin/notificacoes", "/admin/crm", "/admin/tarefas", "/admin/agenda-setores",
-      "/admin/registros/despesas", "/admin/financeiro/caixa", "/admin/financeiro/resultado", "/admin/marketing/tags"].includes(h))
-);
-
-/**
- * Áreas inteiras do CRM (pedido do Stenio, 30/11/2026: "tudo o que é de CRM
- * de atendimento deve sair do sistema geral"): o Atendimento e todas as suas
- * telas (Contatos, Macros, Agentes IA, Central de Ajuda, Relatórios e
- * Configurações, inclusive o "Menu do WhatsApp e recepção").
- */
-const AREAS_CRM = ["/admin/atendimento"];
-
-/** A tela é do CRM? Vale para o item do menu e para a página aberta. */
-export function ehTelaCrm(href: string): boolean {
-  return TELAS_CRM.has(href) || AREAS_CRM.some((a) => href === a || href.startsWith(a + "/"));
 }
 
 /** Menu do CRM de quem tem estes setores. */

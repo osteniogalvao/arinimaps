@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   BarChart3, Bot, CalendarDays, ChevronDown, ChevronRight, Inbox, LifeBuoy, Megaphone, MessageSquare,
-  ArrowLeftRight, Handshake, MessageCircle, PanelLeftClose, PanelLeftOpen, Radio, Settings, UserCheck, Users, Zap,
+  ArrowLeftRight, MessageCircle, PanelLeftClose, PanelLeftOpen, Radio, Settings, UserCheck, Users, Zap,
 } from "lucide-react";
 import type { Caixa } from "@/lib/atendimento-caixas";
 
@@ -85,23 +85,10 @@ export default function MenuAtendimento({ caixas, triagem, diretoria }: { caixas
           {recolhido ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
         </button>
       </div>
-      {!recolhido && (
-        <div className="hidden space-y-1 pb-2 lg:block">
-          {/* colaborador não escolhe painel: volta para o setor dele (Carlos, 02/12/2026) */}
-          {diretoria ? <>
-            <Link href="/admin/escolher" className="flex items-center gap-2 rounded-lg border border-ouro/50 px-3 py-1.5 text-xs font-semibold text-ouro hover:bg-ouro/10">
-              <ArrowLeftRight className="size-3.5" /> Trocar painel
-            </Link>
-            <Link href="/admin/painel-crm" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-texto-2 hover:bg-superficie-2 hover:text-texto">
-              <Handshake className="size-3.5" /> Ir para o CRM
-            </Link>
-          </> : (
-            <Link href="/admin/escolher" className="flex items-center gap-2 rounded-lg border border-ouro/50 px-3 py-1.5 text-xs font-semibold text-ouro hover:bg-ouro/10">
-              <ArrowLeftRight className="size-3.5" /> Voltar ao meu setor
-            </Link>
-          )}
-        </div>
-      )}
+      <Link href="/admin" title={diretoria ? "Matriz do CRM" : "Voltar ao meu setor"} className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-verde">
+        <ArrowLeftRight className="size-4 shrink-0" />
+        {!recolhido && (diretoria ? "Matriz do CRM" : "Meu setor")}
+      </Link>
       {topo.map((i) => linha(i, true))}
       <div className="flex shrink-0 flex-col">
         <div className={"flex items-center rounded-lg text-sm " + (emFila ? "bg-verde/15 font-semibold text-texto" : "text-texto-2 hover:bg-superficie-2 hover:text-texto")}>

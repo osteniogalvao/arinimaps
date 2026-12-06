@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { COOKIE_PAINEL, ehColaborador, inicioColaborador, painelValido } from "@/lib/paineis";
+import { ehColaborador, inicioColaborador } from "@/lib/paineis";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirEquipe } from "@/lib/setores-servidor";
 import { SETORES, setorPorId, setoresDe, type SetorId } from "@/lib/setores";
@@ -27,14 +26,18 @@ type Fila = { rotulo: string; n: number | string; href: string; urgente?: boolea
 export default async function Matriz({ searchParams }: PageProps<"/admin">) {
   const user = await exigirEquipe();
   const sp = await searchParams;
-  // quem ainda não escolheu entre o CRM e o sistema completo escolhe primeiro
-  // e quem está no CRM tem o Dashboard do CRM como início
-  const painel = painelValido((await cookies()).get(COOKIE_PAINEL)?.value);
-  // colaborador: o início é o painel do setor dele (Carlos, 02/12/2026)
   const meusSetores = setoresDe(user.role, user.setores);
-  if (ehColaborador(meusSetores) && !sp.sem_acesso) redirect(inicioColaborador(meusSetores));
-  if (!painel && !sp.sem_acesso) redirect("/admin/escolher");
-  if (painel === "crm" && !sp.sem_acesso) redirect("/admin/painel-crm");
+  if (ehColaborador(meusSetores)) {
+    const inicio = inicioColaborador(meusSetores);
+    if (!sp.sem_acesso) redirect(inicio);
+    return (
+      <section className="cartao space-y-3 p-5" role="status">
+        <h1 className="text-xl font-semibold">Acesso restrito ao setor</h1>
+        <p>Seu perfil não tem acesso a esta área.</p>
+        <Link href={inicio} className="font-semibold text-verde underline">Voltar ao meu trabalho</Link>
+      </section>
+    );
+  }
   const semAcesso = sp.sem_acesso;
   const admin = supabaseAdmin();
   const hoje = new Date().toISOString().slice(0, 10);
@@ -90,6 +93,10 @@ export default async function Matriz({ searchParams }: PageProps<"/admin">) {
   });
 
   const filas: Record<SetorId, Fila[]> = {
+    captacao: [{ rotulo: "carteira de captação", n: "→", href: "/admin/captacao" }],
+    administrativo: [{ rotulo: "análises imobiliárias", n: "→", href: "/admin/aprovacoes/imoveis" }],
+    recepcao: [{ rotulo: "leads em atendimento", n: "→", href: "/admin/leads/quadro" }],
+    locacao: [{ rotulo: "contratos e parcelas", n: "→", href: "/admin/financeiro/alugueis" }],
     operacoes: [
       { rotulo: "anúncios aguardando análise", n: emAnalise, href: "/admin/imoveis?filtro=analise", urgente: emAnalise > 0 },
       { rotulo: "cadastros para aprovar", n: cadastros, href: "/admin/cadastros", urgente: cadastros > 0 },

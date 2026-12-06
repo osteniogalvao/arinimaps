@@ -11,6 +11,12 @@
  */
 import type { SetorId } from "@/lib/setores";
 
+export const PAPEIS_IMOVEL: [string, string][] = [
+  ["comprador", "Comprador"], ["vendedor", "Vendedor"], ["locatario", "Locatário"], ["locador", "Locador"],
+  ["proprietario", "Proprietário"], ["fornecedor", "Fornecedor"], ["parceiro", "Parceiro"],
+  ["investidor", "Investidor"], ["outro", "Outro"],
+];
+
 export type TipoCampo =
   | "texto" | "textarea" | "numero" | "dinheiro" | "data" | "datahora"
   | "select" | "bool" | "membro" | "ref" | "email" | "telefone";
@@ -55,6 +61,8 @@ export type Recurso = {
   descricao: string;
   ler: SetorId[];
   escrever: SetorId[];
+  /** Setores autorizados somente a cadastrar, além dos que podem editar. */
+  criarTambem?: SetorId[];
   campos: Campo[];
   ordem: { coluna: string; asc?: boolean };
   /** coluna de status (abas de filtro e ações) */
@@ -82,15 +90,43 @@ export const NF_STATUS: Record<string, string> = {
 
 export const RECURSOS: Recurso[] = [
   {
+    id: "corretores-equipe", tabela: "crm_corretores_equipe", titulo: "Cadastro de corretores", singular: "corretor", eyebrow: "Administrativo",
+    descricao: "Corretores da imobiliária e da rede de parceiros. O vínculo com uma conta existente é opcional.",
+    ler: ["administrativo","diretoria"], escrever: ["diretoria"], criarTambem: ["administrativo"], excluir: true,
+    tituloColuna: "nome", autorColuna: "criado_por", ordem: {coluna:"nome",asc:true}, busca: ["nome","creci","telefone","email"],
+    campos: [
+      {nome:"nome",rotulo:"Nome",tipo:"texto",obrigatorio:true}, {nome:"creci",rotulo:"CRECI",tipo:"texto",lista:true},
+      {nome:"cpf_cnpj",rotulo:"CPF/CNPJ",tipo:"texto"}, {nome:"telefone",rotulo:"Telefone",tipo:"telefone",lista:true},
+      {nome:"email",rotulo:"E-mail",tipo:"email"}, {nome:"usuario_vinculado",rotulo:"Conta existente da equipe",tipo:"membro"},
+      {nome:"observacoes",rotulo:"Observações",tipo:"textarea"},
+    ],
+  },
+  {
+    id: "clientes-equipe", tabela: "crm_clientes_equipe", titulo: "Cadastro de clientes", singular: "pessoa", eyebrow: "Clientes",
+    descricao: "Pessoas e empresas que participam de negócios da imobiliária, inclusive antes da primeira oportunidade.",
+    ler: ["administrativo", "juridico", "diretoria"], escrever: ["administrativo", "juridico", "diretoria"],
+    tituloColuna: "nome", autorColuna: "criado_por", ordem: { coluna: "nome", asc: true }, busca: ["nome", "telefone", "email", "cpf_cnpj"],
+    campos: [
+      { nome: "nome", rotulo: "Nome ou razão social", tipo: "texto", obrigatorio: true },
+      { nome: "tipo", rotulo: "Tipo", tipo: "select", obrigatorio: true, opcoes: PAPEIS_IMOVEL, padrao: "comprador", lista: true },
+      { nome: "cpf_cnpj", rotulo: "CPF ou CNPJ", tipo: "texto" }, { nome: "telefone", rotulo: "Telefone", tipo: "telefone", lista: true },
+      { nome: "whatsapp", rotulo: "WhatsApp", tipo: "telefone" }, { nome: "email", rotulo: "E-mail", tipo: "email", lista: true },
+      { nome: "endereco", rotulo: "Endereço", tipo: "texto" }, { nome: "cidade", rotulo: "Cidade", tipo: "texto" },
+      { nome: "uf", rotulo: "UF", tipo: "texto" }, { nome: "observacoes", rotulo: "Observações", tipo: "textarea" },
+      { nome: "ativo", rotulo: "Ativo", tipo: "bool", padrao: true, lista: true },
+    ],
+  },
+  {
     id: "despesas", tabela: "despesas", titulo: "Despesas", singular: "despesa", eyebrow: "Financeiro",
     descricao: "Todo gasto entra aqui, passa pela aprovação e, quando pago, vira lançamento contábil sozinho. Acima da alçada, só a Diretoria aprova.",
-    ler: ["financeiro", "diretoria"], escrever: ["financeiro", "diretoria"],
+    ler: ["financeiro", "administrativo", "diretoria"], criarTambem: ["administrativo"], escrever: ["financeiro", "diretoria"],
     codigo: "codigo", tituloColuna: "descricao", autorColuna: "solicitante",
     ordem: { coluna: "created_at" }, busca: ["descricao", "codigo", "documento"],
     status: { coluna: "status", rotulos: DESPESA_STATUS, abertos: ["pendente", "aprovada"] },
     campos: [
       { nome: "descricao", rotulo: "Descrição", tipo: "texto", obrigatorio: true },
       { nome: "valor", rotulo: "Valor", tipo: "dinheiro", obrigatorio: true, lista: true },
+      { nome: "categoria_id", rotulo: "Categoria da despesa", tipo: "ref", ref: { tabela: "despesa_categorias", rotulo: "nome", filtroAtivo: true }, lista: true },
       { nome: "fornecedor_id", rotulo: "Fornecedor", tipo: "ref", ref: { tabela: "fornecedores", rotulo: "nome", filtroAtivo: true }, lista: true },
       { nome: "property_id", rotulo: "Imóvel (gasto do imóvel)", tipo: "ref", ref: { tabela: "properties", rotulo: "codigo" },
         ajuda: "Só se o gasto é de um imóvel: aparece no Financeiro do imóvel (migration 0178)." },
@@ -193,7 +229,7 @@ export const RECURSOS: Recurso[] = [
   {
     id: "contratos-locacao", tabela: "contratos_locacao", titulo: "Contratos de locação", singular: "contrato de locação", eyebrow: "Aluguéis",
     descricao: "Cada contrato gera a parcela do mês sozinho. O pagamento do inquilino e o repasse ao proprietário são lançados no caixa; a diferença é a taxa de administração.",
-    ler: ["financeiro", "juridico", "diretoria"], escrever: ["financeiro", "diretoria"],
+    ler: ["financeiro", "locacao", "administrativo", "juridico", "diretoria"], escrever: ["financeiro", "locacao", "administrativo", "diretoria"],
     codigo: "codigo", tituloColuna: "inquilino_nome", autorColuna: "criado_por", ordem: { coluna: "created_at" },
     busca: ["codigo", "inquilino_nome", "proprietario_nome", "endereco"],
     status: { coluna: "status", rotulos: { ativo: "Ativo", suspenso: "Suspenso", encerrado: "Encerrado" }, abertos: ["ativo", "suspenso"] },
@@ -327,10 +363,11 @@ RECURSOS.push(
   {
     id: "proprietarios-equipe", tabela: "crm_proprietarios_equipe", titulo: "Proprietários cadastrados pela equipe", singular: "proprietário", eyebrow: "Operações",
     descricao: "Proprietário que a equipe cadastra direto, sem conta no site (como no CRM antigo). Quem anuncia pelo site aparece em Proprietários.",
-    ler: ["operacoes", "comercial", "juridico", "diretoria"], escrever: ["operacoes", "comercial", "juridico", "diretoria"],
+    ler: ["operacoes", "comercial", "administrativo", "juridico", "diretoria"], escrever: ["operacoes", "comercial", "administrativo", "juridico", "diretoria"],
     tituloColuna: "nome", autorColuna: "criado_por", ordem: { coluna: "nome", asc: true }, busca: ["nome", "telefone", "email", "cidade"],
     campos: [
       { nome: "nome", rotulo: "Nome", tipo: "texto", obrigatorio: true },
+      { nome: "cpf_cnpj", rotulo: "CPF ou CNPJ", tipo: "texto" },
       { nome: "telefone", rotulo: "Telefone", tipo: "telefone", lista: true },
       { nome: "email", rotulo: "E-mail", tipo: "email", lista: true },
       { nome: "cidade", rotulo: "Cidade", tipo: "texto", lista: true },
@@ -367,7 +404,7 @@ RECURSOS.push(
   {
     id: "comissoes-avulsas", tabela: "comissoes_avulsas", titulo: "Comissões avulsas", singular: "comissão avulsa", eyebrow: "Financeiro",
     descricao: "Comissão fora de uma venda registrada: parceria, indicação ou serviço (a \"Nova comissão geral\" do CRM antigo). As comissões das vendas ficam em Comissões.",
-    ler: ["financeiro", "diretoria"], escrever: ["financeiro", "diretoria"],
+    ler: ["financeiro", "administrativo", "diretoria"], criarTambem: ["administrativo"], escrever: ["financeiro", "diretoria"],
     codigo: "codigo", tituloColuna: "descricao", autorColuna: "criado_por", ordem: { coluna: "created_at" }, busca: ["codigo", "descricao", "beneficiario_nome"],
     status: { coluna: "status", rotulos: { a_pagar: "A pagar", paga: "Paga", cancelada: "Cancelada" }, abertos: ["a_pagar"] },
     campos: [

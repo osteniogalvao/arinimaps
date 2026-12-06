@@ -5,7 +5,7 @@ import type { Ator } from "@/lib/authz";
 import { podeVer, type Conversa, type PapelAtendimento } from "@/lib/atendimento";
 import { canalDoContatoRotulo, PERFIL_LABEL } from "@/lib/atendimento-rotulos";
 
-export const CANAIS = ["WhatsApp", "Instagram", "Messenger", "Telegram", "Chat do site"];
+export const CANAIS = ["WhatsApp", "Instagram", "Messenger", "Telegram", "Chat do site", "E-mail", "SMS", "API"];
 const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export type Contato = {
@@ -29,7 +29,7 @@ export function filtroContatos(sp: Record<string, string | string[] | undefined>
  */
 export async function lerContatos(a: Ator, papel: PapelAtendimento, f: FiltroContatos) {
   const { data, error } = await lerEmLotes<Conversa>((de, ate) => supabaseAdmin().from("atendimento_conversas")
-    .select("id, codigo, telefone, nome, perfil_tipo, setor, responsavel, status, etiquetas, ultima_mensagem_em, ultimo_texto")
+    .select("id, codigo, telefone, nome, perfil_tipo, setor, responsavel, fila_equipe_id, fila_caixa_id, status, etiquetas, ultima_mensagem_em, ultimo_texto")
     .order("ultima_mensagem_em", { ascending: false }).order("id").range(de, ate) as never, { maximo: 20_000 });
   const porContato = new Map<string, Contato>();
   for (const c of data) {

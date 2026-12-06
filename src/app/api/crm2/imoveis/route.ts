@@ -1,3 +1,4 @@
+import { daCarteira, soCaptacoesProprias } from "@/lib/crm2/acesso-captacao";
 import { ator, temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
@@ -20,7 +21,7 @@ async function equipe() {
   const a = await ator();
   if (!a?.ehArini) return { a: null, e: erro("Restrito à equipe.", a ? 403 : 401) };
   if (a.somenteLeitura) return { a: null, e: erro("Acesso de leitura: peça a um operador.", 403) };
-  if (!temSetor(a, "operacoes", "comercial")) return { a: null, e: erro("A captação é do setor de Operações (ou Comercial).", 403) };
+  if (!temSetor(a, "captacao", "operacoes", "comercial", "administrativo")) return { a: null, e: erro("A captação é do setor de Operações (ou Comercial).", 403) };
   return { a, e: null };
 }
 
@@ -75,8 +76,8 @@ export async function PATCH(req: Request) {
   if (!b || typeof b.id !== "string" || !/^[0-9a-f-]{36}$/i.test(b.id)) return erro("Imóvel inválido.");
   const admin = supabaseAdmin();
   const { data: atual } = await admin.from("properties")
-    .select("id, codigo, status, titulo, descricao, valor, area_declarada, caracteristicas, municipality_id").eq("id", b.id).maybeSingle();
-  if (!atual) return erro("Imóvel não encontrado.", 404);
+    .select("id, codigo, status, titulo, descricao, valor, area_declarada, caracteristicas, municipality_id, captador_user_id, created_by").eq("id", b.id).maybeSingle();
+  if (!atual || (soCaptacoesProprias(a.setores) && !daCarteira(a.userId, atual))) return erro("Imóvel não encontrado.", 404);
 
   if (b.acao === "enviar") {
     const para = atual.status === "rascunho" ? "pendente" : atual.status === "correcao" ? "em_analise" : null;

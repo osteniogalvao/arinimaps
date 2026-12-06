@@ -1,5 +1,6 @@
+import { atorAtendimento } from "@/lib/atendimento";
 import { NextResponse } from "next/server";
-import { ator, temSetor } from "@/lib/authz";
+import { temSetor } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { urlDoSite } from "@/lib/compartilhar";
 import { numeroDaApiWhatsapp, provedorWhatsapp } from "@/lib/meta";
@@ -14,8 +15,8 @@ import { evolutionConectar, evolutionConfigurada, evolutionDesconectar, evolutio
 const semCache = { headers: { "Cache-Control": "private, no-store" } };
 
 export async function GET() {
-  const a = await ator();
-  if (!temSetor(a, "diretoria")) return NextResponse.json({ error: "Restrito à Diretoria." }, { status: 403 });
+  const a = await atorAtendimento();
+  if (!a?.administradorCaixa) return NextResponse.json({ error: "Restrito aos administradores da Caixa." }, { status: 403 });
   const provedor = provedorWhatsapp();
   const pendentes = [
     !process.env.EVOLUTION_API_URL && "EVOLUTION_API_URL",
@@ -30,15 +31,16 @@ export async function GET() {
   const numero = estado === "open" || provedor === "meta" ? await numeroDaApiWhatsapp().catch(() => null) : null;
   return NextResponse.json({
     provedor, estado, erro, numero, pendentes: evolutionConfigurada() ? pendentes.slice(3) : pendentes,
-    cotacoes: process.env.EVOLUTION_COTACOES_INSTANCE ?? null,
+    cotacoes: temSetor(a, "diretoria") ? process.env.EVOLUTION_COTACOES_INSTANCE ?? null : null,
   }, semCache);
 }
 
 export async function POST(request: Request) {
-  const a = await ator();
-  if (!temSetor(a, "diretoria")) return NextResponse.json({ error: "Restrito à Diretoria." }, { status: 403 });
+  const a = await atorAtendimento();
+  if (!a?.administradorCaixa || a.somenteLeitura) return NextResponse.json({ error: "Restrito aos administradores da Caixa com edição." }, { status: 403 });
   if (!evolutionConfigurada()) return NextResponse.json({ error: "Configure EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE na VPS." }, { status: 409 });
   const b = await request.json().catch(() => ({}));
+  if (b?.linha === "cotacoes" && !temSetor(a, "diretoria")) return NextResponse.json({ error: "A linha de cotações é da Diretoria." }, { status: 403 });
   const canal = b?.linha === "cotacoes" ? process.env.EVOLUTION_COTACOES_INSTANCE : undefined;
   if (b?.linha === "cotacoes" && !canal) return NextResponse.json({ error: "EVOLUTION_COTACOES_INSTANCE não configurada." }, { status: 409 });
   try {

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { procurarPessoaImobiliaria } from "@/lib/imovel/origem-negocios";
+import { notFound, redirect } from "next/navigation";
 import { Building2, MessageCircle } from "lucide-react";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirSetor } from "@/lib/setores-servidor";
@@ -20,7 +21,7 @@ const EM_ANALISE = ["solicitado", "em_analise", "pendente"];
  * situação do cadastro e os imóveis dele, cada um abrindo a ficha do imóvel.
  */
 export default async function FichaProprietario({ params }: PageProps<"/admin/proprietarios/[id]">) {
-  await exigirSetor("operacoes", "comercial", "juridico");
+  await exigirSetor("operacoes", "administrativo", "comercial", "juridico");
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const admin = supabaseAdmin();
@@ -28,7 +29,11 @@ export default async function FichaProprietario({ params }: PageProps<"/admin/pr
   const { data: dono } = await admin.from("owners")
     .select("id, status, motivo_pendencia, aceite_termos_at, created_at, profile_id, profile:profiles(nome, telefone, cpf_cnpj)")
     .eq("id", id).maybeSingle();
-  if (!dono) notFound();
+  if(!dono){
+    const pessoa=await procurarPessoaImobiliaria(id,"proprietario",true);
+    if(pessoa)redirect(`/admin/pessoas/proprietario/${pessoa}`);
+    notFound();
+  }
   const perfil = dono.profile as unknown as { nome: string; telefone: string | null; cpf_cnpj: string | null } | null;
 
   const [{ data: imoveis }, usuario] = await Promise.all([

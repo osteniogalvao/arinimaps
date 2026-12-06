@@ -9,7 +9,7 @@ import { recusaPorArmazenamento } from "@/lib/armazenamento";
 
 async function podeEditarImovel(a: NonNullable<Awaited<ReturnType<typeof ator>>>, propertyId: string) {
   // equipe: os setores que tratam documentos (o mesmo mapa de /api/arquivos)
-  if (a.ehArini) return temSetor(a, "operacoes", "juridico", "cartografia");
+  if (a.ehArini) return temSetor(a, "operacoes", "juridico", "cartografia", "administrativo");
   const { data: p } = await supabaseAdmin()
     .from("properties").select("owner_id, partner_id").eq("id", propertyId).single();
   if (!p) return false;
@@ -21,7 +21,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/imoveis/[id
   const { id } = await ctx.params;
   const a = await ator();
   if (!a) return NextResponse.json({ error: "Sessão expirada." }, { status: 401 });
-  if (!(await podeEditarImovel(a, id))) return NextResponse.json({ error: "Sem acesso a este imóvel." }, { status: 403 });
+  if (a.somenteLeitura || !(await podeEditarImovel(a, id))) return NextResponse.json({ error: "Sem acesso a este imóvel." }, { status: 403 });
 
   const form = await request.formData();
   const arquivo = form.get("arquivo");
@@ -109,7 +109,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/imoveis/[id
 export async function PATCH(request: Request, ctx: RouteContext<"/api/imoveis/[id]/documentos">) {
   const { id } = await ctx.params;
   const a = await ator();
-  if (!a || !temSetor(a, "operacoes", "juridico")) {
+  if (!a || a.somenteLeitura || !temSetor(a, "operacoes", "juridico")) {
     return NextResponse.json({ error: "A conferência de documentos é dos setores de Operações e Jurídico." }, { status: 403 });
   }
 

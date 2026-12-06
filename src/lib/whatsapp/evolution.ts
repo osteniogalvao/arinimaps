@@ -53,6 +53,13 @@ function idDaEnviada(j: Enviada) {
   return id;
 }
 
+export async function evolutionEditarTexto(numero:string, id:string, texto:string) {
+  const j = await chamar<Enviada>("POST", `/chat/updateMessage/${encodeURIComponent(instancia())}`, {
+    number:numero,text:texto,key:{id,fromMe:true,remoteJid:numero+"@s.whatsapp.net"},
+  });
+  return idDaEnviada(j);
+}
+
 export async function evolutionTexto(numero: string, texto: string, canal?: string) {
   return idDaEnviada(await chamar<Enviada>("POST", `/message/sendText/${encodeURIComponent(instancia(canal))}`, {
     number: numero, text: texto.slice(0, 4000),

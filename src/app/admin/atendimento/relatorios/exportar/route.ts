@@ -1,9 +1,8 @@
-import { ator } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { celulaCsv } from "@/lib/crm-comercial";
-import { canalDoContatoRotulo, contatoRotulo, nomeSetor, papelAtendimento } from "@/lib/atendimento";
+import { atorAtendimento, canalDoContatoRotulo, contatoRotulo, nomeSetor, papelAtendimento } from "@/lib/atendimento";
 import { periodoRelatorio } from "@/lib/atendimento-periodo";
 
 const STATUS: Record<string, string> = { aberta: "Aberta", pendente: "Aguardando cliente", resolvida: "Resolvida" };
@@ -15,7 +14,7 @@ const quando = (d: string | null) => (d ? new Date(d).toLocaleString("pt-BR", { 
  * atendimento da Arini Negócios). Recepção e Diretoria.
  */
 export async function GET(request: Request) {
-  const a = await ator();
+  const a = await atorAtendimento();
   if (!a?.ehArini || (await papelAtendimento(a)) === "atendente") return new Response("Restrito à recepção e à Diretoria.", { status: 403 });
   const limite = await limitar(`atendimento:exportar:${a.userId}`, 10, 600);
   if (!limite.permitido) return respostaLimite(limite, "exportação");

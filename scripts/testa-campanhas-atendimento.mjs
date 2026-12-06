@@ -15,6 +15,11 @@ test("só WhatsApp de quem já escreveu, e nunca quem pediu para sair", () => {
   assert.equal(noPublico(contato({ telefone: "site:abc" }), tudo, agora), false);
   assert.equal(noPublico(contato({ ultima_entrada_em: null }), tudo, agora), false);
   assert.equal(noPublico(contato({ etiquetas: ["rural", ETIQUETA_SEM_CAMPANHAS] }), tudo, agora), false);
+  assert.equal(noPublico(contato(), tudo, agora, new Set([contato().telefone])), false);
+  const abertas = limparPublicoDisparo({ dias: 0, somente_abertas: true }, []);
+  for (const status of ["aberta","pendente"]) assert.equal(noPublico(contato({status}), abertas, agora), true);
+  assert.equal(noPublico(contato({status:"resolvida"}), abertas, agora), false);
+  assert.equal(noPublico(contato({status:"resolvida"}), tudo, agora), true);
 });
 
 test("filtros de setor, perfil, etiqueta e dias", () => {

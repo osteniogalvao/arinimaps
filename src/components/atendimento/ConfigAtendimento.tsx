@@ -23,12 +23,13 @@ const ACOES_ESPECIAIS: { id: Exclude<AcaoOpcao, "setor">; rotulo: string; ate018
   { id: "safra", rotulo: "Autoatendimento: safra (Conab)", ate0183: true },
 ];
 type Resposta = { id: string; atalho: string; titulo: string; texto: string; setor: string | null };
-type Pessoa = { user_id: string; nome: string; diretoria: boolean; recepcao: boolean; setores: string[] };
+type Pessoa = { user_id: string; nome: string; diretoria: boolean; recepcao: boolean; permissaoCaixa: string; setores: string[] };
 
 const CAMPO = CAMPO_COMPACTO + " mt-1 w-full";
 
-export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, prazo, horarios, chatSite, telegram, crmAutomatico }: {
+export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, prazo, horarios, chatSite, telegram, crmAutomatico, podeDelegar }: {
   menu: Menu; opcoes: Opcao[]; respostas: Resposta[]; equipe: Pessoa[]; prazo: number;
+  podeDelegar: boolean;
   horarios: HorarioSetor[] | null; chatSite: boolean; telegram: boolean;
   /** null = migration 0183 ainda não rodada (sem autoatendimento no menu nem CRM automático) */
   crmAutomatico: boolean | null;
@@ -226,7 +227,15 @@ export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, pra
           {equipe.map((p) => (
             <li key={p.user_id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
               <span><strong>{p.nome}</strong> <span className="text-xs text-texto-2">{p.diretoria ? "Diretoria (vê tudo)" : p.setores.map(nomeSetor).join(", ") || "sem setor"}</span></span>
-              {!p.diretoria && (
+              {!p.diretoria && podeDelegar && <label className="flex items-center gap-2 text-xs">
+                Acesso à Caixa
+                <select value={p.permissaoCaixa} disabled={ocupado} className={CAMPO_COMPACTO}
+                  onChange={e => salvar({ acao: "permissao_caixa", user_id: p.user_id, papel: e.target.value }, "Acesso à Caixa atualizado.")}>
+                  <option value="atendente">Atendimento da equipe</option><option value="administrador">Administrador da Caixa</option><option value="bloqueado">Sem acesso</option>
+                </select>
+              </label>}
+              {!p.diretoria && !podeDelegar && p.permissaoCaixa !== "atendente" && <span>{p.permissaoCaixa === "administrador" ? "Administrador da Caixa" : "Sem acesso à Caixa"}</span>}
+              {!p.diretoria && p.permissaoCaixa === "atendente" && (
                 <label className="flex items-center gap-2 text-xs">
                   <input type="checkbox" checked={p.recepcao} disabled={ocupado} onChange={(e) => salvar({ acao: "recepcao", user_id: p.user_id, ativo: e.target.checked }, "Recepção atualizada.")} />
                   Recepção (triagem da caixa central)

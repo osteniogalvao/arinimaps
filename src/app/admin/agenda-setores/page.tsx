@@ -74,6 +74,7 @@ export default async function AgendaSetores({ searchParams }: { searchParams: Pr
   return <div className="max-w-5xl space-y-6">
     <CabecalhoPagina eyebrow="Central" titulo="Agenda compartilhada"
       subtitulo="Reuniões e prazos dos seus setores, dia a dia. Você vê a agenda dos colegas dos setores em que atua." />
+    <Link className="text-sm text-verde underline" href="/admin/historico-negocios?tipo=agenda_events">Abrir histórico da agenda e das observações</Link>
     {sp.aviso === "salvo" && <p role="status" className="text-verde">Reunião salva e responsável avisado.</p>}
     {sp.aviso === "invalido" && <p role="alert" className="text-critico">Não foi possível salvar. Confira as datas, o responsável ativo e a tarefa do mesmo setor.</p>}
     {sp.aviso === "conflito" && <p role="alert" className="text-critico">Outra pessoa alterou a reunião. Abra a versão atual antes de salvar.</p>}

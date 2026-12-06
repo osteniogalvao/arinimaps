@@ -33,7 +33,7 @@ export default function NovoLeadForm({ imoveis, equipe, eu, codigoInicial = "" }
         const r = await enviarJson<{ id: string }>("/api/admin/crm-comercial/leads", "POST", f);
         setOcupado(false);
         if (!r.ok) { setErro(r.erro.mensagem); return; }
-        router.push(`/admin/oportunidades/${r.dados.id}`);
+        router.push(`/admin/leads/ficha/${r.dados.id}`);
       }}>
       {erro && <p className="rounded-xl border border-critico/30 bg-critico/10 px-4 py-3 text-sm text-critico">{erro}</p>}
 

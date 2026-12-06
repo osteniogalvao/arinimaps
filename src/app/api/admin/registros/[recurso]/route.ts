@@ -4,7 +4,7 @@ import { logAudit } from "@/lib/audit";
 import { ator } from "@/lib/authz";
 import { recursoPorId } from "@/lib/registros";
 import {
-  antesCriar, depoisCriar, ehUuid, ErroRegistro, executorDe, podeEscrever, validarRegistro,
+  antesCriar, depoisCriar, ehUuid, ErroRegistro, executorDe, podeCriar, podeEscrever, validarRegistro,
 } from "@/lib/registros-servidor";
 import "@/lib/modulos";
 
@@ -20,18 +20,18 @@ function falha(e: unknown) {
   return NextResponse.json({ error: "Não foi possível salvar." }, { status: 500 });
 }
 
-async function preparar(ctx: Ctx) {
+async function preparar(ctx: Ctx, criar = false) {
   const { recurso: id } = await ctx.params;
   const r = recursoPorId(id);
   if (!r) throw new ErroRegistro("Cadastro inexistente.", 404);
   const a = await ator();
-  if (!podeEscrever(a, r)) throw new ErroRegistro("Você não tem acesso a este cadastro.", 403);
+  if (!(criar ? podeCriar(a, r) : podeEscrever(a, r))) throw new ErroRegistro("Você não tem acesso a este cadastro.", 403);
   return { r, a: a! };
 }
 
 export async function POST(request: Request, ctx: Ctx) {
   try {
-    const { r, a } = await preparar(ctx);
+    const { r, a } = await preparar(ctx, true);
     const corpo = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const linha = validarRegistro(r, corpo, true);
     await antesCriar(r.id)?.(a, linha);
@@ -43,7 +43,8 @@ export async function POST(request: Request, ctx: Ctx) {
       if (error.code === "42P01") throw new ErroRegistro("Falta rodar a migration deste módulo no banco.", 503);
       throw new ErroRegistro(error.message);
     }
-    await logAudit({ user_id: a.userId, acao: `${r.tabela}_criado`, entidade: r.tabela, entidade_id: data.id, dados_depois: data });
+    await logAudit({ user_id: a.userId, acao: `${r.tabela}_criado`, entidade: r.tabela, entidade_id: data.id,
+      dados_depois: ["clientes-equipe","proprietarios-equipe","corretores-equipe"].includes(r.id) ? { id: data.id } : data });
     await depoisCriar(r.id)?.(a, data);
     return NextResponse.json({ ok: true, id: data.id });
   } catch (e) { return falha(e); }
@@ -56,7 +57,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     if (!ehUuid(corpo.id)) throw new ErroRegistro("Registro inválido.");
     const admin = supabaseAdmin();
     const { data: antes } = await admin.from(r.tabela).select("*").eq("id", corpo.id).maybeSingle();
-    if (!antes) throw new ErroRegistro("Registro não encontrado.", 404);
+    if (!antes || (r.id === "documentos-clientes" && antes.cliente_id)) throw new ErroRegistro("Registro não encontrado.", 404);
 
     let mudanca: Record<string, unknown> | null;
     let acaoAudit = `${r.tabela}_editado`;
@@ -86,7 +87,9 @@ export async function PATCH(request: Request, ctx: Ctx) {
       if (error) throw new ErroRegistro(error.message);
       if (!gravada) throw new ErroRegistro("O registro foi alterado. Atualize a página.", 409);
     }
-    await logAudit({ user_id: a.userId, acao: acaoAudit, entidade: r.tabela, entidade_id: corpo.id, dados_antes: antes, dados_depois: mudanca });
+    const dadosPessoais = ["clientes-equipe","proprietarios-equipe","corretores-equipe"].includes(r.id);
+    await logAudit({ user_id: a.userId, acao: acaoAudit, entidade: r.tabela, entidade_id: corpo.id,
+      dados_antes: dadosPessoais ? undefined : antes, dados_depois: dadosPessoais ? { campos: Object.keys(mudanca ?? {}) } : mudanca });
     return NextResponse.json({ ok: true });
   } catch (e) { return falha(e); }
 }

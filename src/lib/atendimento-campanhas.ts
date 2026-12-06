@@ -14,6 +14,7 @@ export type PublicoDisparo = {
   sem_etiquetas: string[];
   /** só quem escreveu nos últimos N dias (0 = qualquer época) */
   dias: number;
+  somente_abertas?: boolean;
 };
 /** Campanha "ao vivo" no chat do site. */
 export type PublicoSite = { url_contem: string; segundos: number };
@@ -59,6 +60,7 @@ export function limparPublicoDisparo(v: unknown, setoresValidos: readonly string
     etiquetas: lista(o.etiquetas),
     sem_etiquetas: lista(o.sem_etiquetas),
     dias: Math.min(3650, Math.max(0, dias)),
+    somente_abertas: o.somente_abertas === true,
   };
 }
 
@@ -74,11 +76,13 @@ export const PUBLICO_SITE_VAZIO: PublicoSite = { url_contem: "", segundos: 15 };
 /** Só número de WhatsApp (sem Instagram, Messenger, Telegram ou chat do site). */
 export const ehNumeroWhatsapp = (telefone: string) => /^\d{10,15}$/.test(telefone);
 
-type Contato = { telefone: string; setor: string | null; perfil_tipo: string | null; etiquetas: string[] | null; ultima_entrada_em: string | null };
+type Contato = { telefone: string; setor: string | null; perfil_tipo: string | null; etiquetas: string[] | null; ultima_entrada_em: string | null; status?: string };
 
 /** O contato entra no público do disparo? (a mesma regra na prévia e ao agendar) */
-export function noPublico(c: Contato, p: PublicoDisparo, agora = Date.now()) {
+export function noPublico(c: Contato, p: PublicoDisparo, agora = Date.now(), bloqueados?: ReadonlySet<string>) {
   if (!ehNumeroWhatsapp(c.telefone) || !c.ultima_entrada_em) return false;
+  if (bloqueados?.has(c.telefone)) return false;
+  if (p.somente_abertas && c.status !== "aberta" && c.status !== "pendente") return false;
   const et = c.etiquetas ?? [];
   if (et.includes(ETIQUETA_SEM_CAMPANHAS)) return false;
   if (p.dias > 0 && agora - new Date(c.ultima_entrada_em).getTime() > p.dias * 86_400_000) return false;

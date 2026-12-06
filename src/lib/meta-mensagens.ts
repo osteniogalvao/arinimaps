@@ -17,9 +17,9 @@ import { enviarWhatsapp, MetaErro } from "@/lib/meta";
  */
 const GRAPH = "https://graph.facebook.com/v23.0";
 
-export type CanalAtendimento = "whatsapp" | "instagram" | "messenger" | "site" | "telegram";
+export type CanalAtendimento = "whatsapp" | "instagram" | "messenger" | "site" | "telegram" | "email" | "sms" | "api";
 
-export const CANAL_LABEL: Record<CanalAtendimento, string> = { whatsapp: "WhatsApp", instagram: "Instagram", messenger: "Messenger", site: "Chat do site", telegram: "Telegram" };
+export const CANAL_LABEL: Record<CanalAtendimento, string> = { whatsapp: "WhatsApp", instagram: "Instagram", messenger: "Messenger", site: "Chat do site", telegram: "Telegram", email: "E-mail", sms: "SMS", api: "API" };
 
 /** Canal de um contato pelo prefixo do identificador. */
 export function canalDoContato(telefone: string): CanalAtendimento {
@@ -27,6 +27,9 @@ export function canalDoContato(telefone: string): CanalAtendimento {
   if (telefone.startsWith("fb:")) return "messenger";
   if (telefone.startsWith("site:")) return "site"; // chat do site (0171)
   if (telefone.startsWith("tg:")) return "telegram"; // Telegram (0171)
+  if (telefone.startsWith("email:")) return "email";
+  if (telefone.startsWith("sms:")) return "sms";
+  if (telefone.startsWith("api:")) return "api";
   return "whatsapp";
 }
 
@@ -65,6 +68,7 @@ export async function enviarMensagemSocial(telefone: string, texto: string): Pro
  */
 export async function enviarPeloCanal(telefone: string, texto: string, canalWhatsapp?: string) {
   const canal = canalDoContato(telefone);
+  if (canal === "email" || canal === "sms" || canal === "api") return (await import("@/lib/atendimento-canais-externos")).responderCanalExterno(telefone,texto);
   if (canal === "site") return "";
   if (canal === "telegram") return enviarTelegram(telefone.slice(3), texto);
   return contatoSocial(telefone) ? enviarMensagemSocial(telefone, texto) : enviarWhatsapp(telefone, texto, canalWhatsapp);

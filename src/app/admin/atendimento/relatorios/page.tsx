@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CheckCircle2, Clock, Inbox, MessageCircleWarning, Timer } from "lucide-react";
-import { ator, temSetor } from "@/lib/authz";
+import { temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina, Estatistica, Secao } from "@/components/ui/Pagina";
-import { canalDoContatoRotulo, falta0156, naAutomatica, nomeSetor, papelAtendimento } from "@/lib/atendimento";
+import { atorAtendimento, canalDoContatoRotulo, falta0156, naAutomatica, nomeSetor, papelAtendimento } from "@/lib/atendimento";
 import { prazoNoHorario, type HorarioSetor } from "@/lib/atendimento-horario";
 import { PERIODOS_RELATORIO, periodoRelatorio } from "@/lib/atendimento-periodo";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
@@ -41,7 +41,7 @@ const horaLocal = (iso: string) => Number(new Date(iso).toLocaleString("pt-BR", 
  * as tabelas da 0156/0157; não precisa de migration. Diretoria e recepção.
  */
 export default async function RelatoriosAtendimento({ searchParams }: PageProps<"/admin/atendimento/relatorios">) {
-  const a = await ator();
+  const a = await atorAtendimento();
   if (!a) redirect("/entrar");
   if (!a.ehArini) redirect("/");
   if ((await papelAtendimento(a)) === "atendente") redirect("/admin/atendimento");

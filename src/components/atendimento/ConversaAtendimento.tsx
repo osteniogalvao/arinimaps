@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlarmClock, AlarmClockOff, ArrowLeft, Ban, Bell, BellOff, Check, ChevronRight, Hand, Lock, Mail, Mic, PanelRight, Paperclip, Search, Send, Smile, Sparkles, Square, Trash2, Users, X, Zap } from "lucide-react";
+import { marcaSaida, permiteEditarSaida } from "@/lib/atendimento-edicao";
 import type { Macro } from "@/lib/atendimento-macros";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
 import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, STATUS_LABEL } from "@/lib/atendimento-rotulos";
 import { compararRegistros, unirMensagens } from "@/lib/atendimento-historico";
+import OrganizarConversa from "./OrganizarConversa";
 
-type Msg = { id: string; direcao: "entrada" | "saida"; tipo: string; texto: string | null; status: string | null; erro: string | null; enviado_por: string | null; created_at: string };
-type Ev = { id: string; acao: string; de_setor: string | null; para_setor: string | null; de_user: string | null; para_user: string | null; texto: string | null; autor: string | null; created_at: string };
+type Msg = { tem_id_provedor?: boolean; editada_em?: string|null; id: string; direcao: "entrada" | "saida"; tipo: string; texto: string | null; status: string | null; erro: string | null; enviado_por: string | null; created_at: string };
+type Ev = { editada_em?:string|null; id: string; acao: string; de_setor: string | null; para_setor: string | null; de_user: string | null; para_user: string | null; texto: string | null; autor: string | null; created_at: string };
 type Pessoa = { user_id: string; nome: string; setores: string[] };
 type PaginaMensagens = { mensagens: Msg[]; cursor_anterior: string | null };
 type Dados = PaginaMensagens & {
@@ -28,7 +30,7 @@ type Dados = PaginaMensagens & {
   perfil: { nome: string; role: string; email: string | null } | null;
   pipelines: { id: string; nome: string }[];
   setores: { id: string; nome: string }[];
-  pode: { triar: boolean; lead: boolean };
+  pode: { editar?:boolean; editar_whatsapp?:boolean; triar: boolean; lead: boolean };
   // 0185 (o que o atendimento da Arini Negócios tinha)
   contato?: { notas: { id: string; texto: string; autor: string | null; created_at: string }[]; bloqueado: { motivo: string | null; created_at: string } | null; recursos0185: boolean };
   atendente?: { disponibilidade: string; assinatura: string | null; assinar: boolean } | null;
@@ -192,6 +194,17 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
     return d.equipe.filter((p) => p.user_id !== d.eu && p.nome.toLowerCase().includes(termo)).slice(0, 6);
   }, [d, nota, texto]);
 
+  async function editarRegistro(tipo:"nota"|"mensagem", registro:string, anterior:string) {
+    const valor=window.prompt(tipo==="nota"?"Editar nota interna":"Editar mensagem enviada",tipo==="nota"?anterior:anterior.slice(marcaSaida(anterior).length));
+    if(!valor?.trim())return;
+    setOcupado(true);setErro("");
+    try {
+      const r=await fetch(`/api/admin/atendimento/${id}/edicao`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tipo,registro,anterior,texto:valor})});
+      if(!r.ok){const j=await r.json().catch(()=>null);setErro(j?.error??"Falha ao editar.");return;}
+      await carregar();
+    } catch {setErro("Falha de conexão durante a edição.");} finally {setOcupado(false);}
+  }
+
   async function pedirCopiloto(modo: "sugerir" | "resumir") {
     setPensando(true); setErro(""); setCopiloto(null);
     const r = await fetch(`/api/admin/atendimento/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "copiloto", modo }) }).catch(() => null);
@@ -214,18 +227,22 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
     setMenuMacros(false);
     let etiquetasAtuais = [...d.conversa.etiquetas];
     for (const p of m.passos) {
-      const ok = p.tipo === "mensagem" ? (d.configurado ? await agir({ acao: "responder", texto: p.texto }) : true)
+      const ok = p.tipo === "mensagem" ? await agir({ acao: "responder", texto: p.texto })
         : p.tipo === "nota" ? await agir({ acao: "nota", texto: p.texto })
         : p.tipo === "etiqueta" ? (etiquetasAtuais.includes(p.texto) ? true : await agir({ acao: "etiquetas", etiquetas: (etiquetasAtuais = [...etiquetasAtuais, p.texto]) }))
+        : p.tipo === "remover_etiqueta" ? await agir({acao:"etiquetas",etiquetas:(etiquetasAtuais=etiquetasAtuais.filter(e=>e!==p.texto))})
+        : p.tipo === "prioridade" ? await agir({acao:"prioridade",prioridade:p.valor})
+        : p.tipo === "atribuir" ? await agir({acao:"transferir",setor:p.setor,responsavel:p.responsavel,motivo:m.nome})
+        : p.tipo === "equipe" ? await agir({acao:"organizar",equipe:p.equipe},true)
         : p.tipo === "transferir" ? await agir({ acao: "transferir", setor: p.setor, responsavel: "", motivo: p.motivo || `Macro: ${m.nome}` })
         : await agir({ acao: p.tipo });
       if (!ok) { setErro((e) => `Macro “${m.nome}” parou no passo ${m.passos.indexOf(p) + 1}. ${e}`); return; }
     }
   }
 
-  async function agir(corpo: Record<string, unknown>) {
+  async function agir(corpo: Record<string, unknown>, fila=false) {
     setOcupado(true); setErro("");
-    const r = await fetch(`/api/admin/atendimento/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).catch(() => null);
+    const r = await fetch(fila?"/api/admin/atendimento/filas":`/api/admin/atendimento/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fila?{...corpo,conversa:id}:corpo) }).catch(() => null);
     setOcupado(false);
     const j = await r?.json().catch(() => ({}));
     if (!r?.ok) { setErro(j?.error ?? "Não foi possível concluir."); return false; }
@@ -370,6 +387,7 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
           {!!d.pipelines.length && !c.crm_item_id && <button onClick={() => { setPainel(painel === "crm" ? "" : "crm"); setCrm({ pipeline: d.pipelines[0].id, titulo: "" }); }}>Abrir no CRM de {nomeSetor(c.setor)}</button>}
         </div>
 
+        <OrganizarConversa key={c.id} id={c.id}/>
         {painel === "transferir" && (
           <form className="grid gap-2 rounded-xl border border-linha p-3 sm:grid-cols-2" onSubmit={async (e) => {
             e.preventDefault();
@@ -524,6 +542,9 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
               {hora(i.v.created_at)}
               {i.v.direcao === "saida" && ` · ${i.v.enviado_por ? nomeDe.get(i.v.enviado_por) ?? "equipe" : "robô"}`}
               {i.v.direcao === "saida" && i.v.status && ` · ${i.v.status === "read" ? "lida" : i.v.status === "delivered" ? "entregue" : i.v.status === "failed" ? "falhou" : "enviada"}`}
+              {i.v.editada_em && " · editada"}
+              {d.pode.editar_whatsapp && i.v.tem_id_provedor && permiteEditarSaida(i.v,d.eu,d.papel==="administrador",Date.now()) &&
+                <button type="button" className="ml-2 underline" disabled={ocupado} onClick={()=>void editarRegistro("mensagem",i.v.id,i.v.texto??"")}>Editar mensagem</button>}
               {i.v.erro && <span className="font-semibold text-ouro"> · {i.v.erro}</span>}
               {i.v.direcao === "saida" && i.v.status !== "apagada" && (i.v.enviado_por === d.eu || d.pode.triar)
                 && Date.now() - new Date(i.v.created_at).getTime() < 48 * 3600_000 && (
@@ -537,6 +558,8 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
           <div data-registro key={"e" + i.v.id} className="mx-auto max-w-[85%] rounded-xl border border-ouro/50 bg-ouro/10 px-3 py-2 text-sm">
             <p className="flex items-center gap-1 text-[11px] font-semibold text-texto-2"><Lock className="size-3" /> Nota interna · {i.v.autor ? nomeDe.get(i.v.autor) ?? "equipe" : ""} · {hora(i.v.created_at)}</p>
             <p className="whitespace-pre-wrap text-texto">{i.v.texto}</p>
+            {i.v.editada_em && <span className="text-xs text-texto-2">Nota editada</span>}
+            {d.pode.editar && i.v.autor && (i.v.autor===d.eu||d.papel==="administrador") && <button type="button" className="ml-2 text-xs text-verde underline" disabled={ocupado} onClick={()=>void editarRegistro("nota",i.v.id,i.v.texto??"")}>Editar nota</button>}
           </div>
         ) : (
           <p data-registro key={"e" + i.v.id} className="text-center text-[11px] text-texto-2">

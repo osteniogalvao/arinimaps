@@ -69,6 +69,7 @@ export default async function PainelMarketing() {
   return (
     <div className="space-y-10 md:space-y-12">
       <CabecalhoSetor setor="marketing">
+        <Link href="/admin/marketing/integracoes" className="btn-contorno px-4 py-2.5 text-sm">Integrações</Link>
         <Link href="/admin/marketing/comunicados" className="btn-contorno px-4 py-2.5 text-sm">Comunicados da Matriz</Link>
         <Link href="/admin/configuracoes" className="btn-contorno inline-flex items-center gap-2 px-4 py-2.5 text-sm"><PenLine className="size-4" /> Textos do site</Link>
       </CabecalhoSetor>

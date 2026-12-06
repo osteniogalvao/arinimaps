@@ -1,5 +1,5 @@
+import { atorAtendimento } from "@/lib/atendimento";
 import { NextResponse } from "next/server";
-import { ator } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 /**
@@ -8,8 +8,8 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
  * Com "assinar" ligado, a resposta sai como "*Assinatura:* texto" (sem assinatura, usa o primeiro nome).
  */
 export async function POST(request: Request) {
-  const a = await ator();
-  if (!a?.ehArini) return NextResponse.json({ error: "Restrito à equipe." }, { status: 403 });
+  const a = await atorAtendimento();
+  if (!a?.ehArini || a.somenteLeitura) return NextResponse.json({ error: "Restrito à equipe com edição." }, { status: 403 });
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const disponibilidade = ["disponivel", "ocupado", "ausente"].includes(String(b.disponibilidade)) ? String(b.disponibilidade) : "disponivel";
   const assinatura = String(b.assinatura ?? "").trim().slice(0, 60) || null;

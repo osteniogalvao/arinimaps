@@ -83,7 +83,7 @@ export async function resolverArquivo(a: Ator, path: string): Promise<ArquivoRes
     ]);
     const aut = autSelfie ?? autDoc;
     if (doc && doc.property_id === propertyId) {
-      const permitido = temSetor(a, "operacoes", "juridico", "cartografia") || (await responsavelPeloImovel(a, propertyId));
+      const permitido = temSetor(a, "operacoes", "juridico", "cartografia", "administrativo") || (await responsavelPeloImovel(a, propertyId));
       return { ...base, categoria: "documento", permitido, motivo: permitido ? null : "não é responsável pelo imóvel",
         nome: doc.nome_arquivo ?? nomeDoPath(path), documentoId: doc.id, propertyId };
     }

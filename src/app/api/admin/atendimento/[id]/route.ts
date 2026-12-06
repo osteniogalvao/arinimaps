@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { ator, temSetor, type Ator } from "@/lib/authz";
+import { temSetor, type Ator } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { notificar } from "@/lib/notificacoes";
-import { apagarWhatsapp, MetaErro, whatsappConfigurado } from "@/lib/meta";
+import { apagarWhatsapp, MetaErro, provedorWhatsapp, whatsappConfigurado } from "@/lib/meta";
 import { canalDoContato, contatoSocial, enviarPeloCanal, mensagensSociaisConfiguradas } from "@/lib/meta-mensagens";
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { setoresDe, type SetorId } from "@/lib/setores";
-import {
+import { atorAtendimento,
   canalDoContatoRotulo, contatoRotulo, crmAutomatico, eventoAtendimento, falta0156, nomeSetor, papelAtendimento, podeTriar, podeVer, PRIORIDADES, SETORES_ATENDIMENTO,
   type Conversa,
 } from "@/lib/atendimento";
@@ -60,7 +60,7 @@ const DATA_CURSOR = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|
 const UUID_CURSOR = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 async function mensagensDaConversa(conversa: string, cursor: string | null) {
-  let consulta = supabaseAdmin().from("whatsapp_mensagens").select("id, direcao, tipo, texto, status, erro, enviado_por, created_at")
+  let consulta = supabaseAdmin().from("whatsapp_mensagens").select("id, wa_id, direcao, tipo, texto, status, erro, enviado_por, created_at, editada_em")
     .eq("conversa_id", conversa).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(PAGINA + 1);
   if (cursor !== null) {
     const [fila, data, id, ...extras] = cursor.split("|");
@@ -76,14 +76,14 @@ async function mensagensDaConversa(conversa: string, cursor: string | null) {
   const pagina = linhas.slice(0, PAGINA);
   const ultima = pagina.at(-1);
   return {
-    mensagens: pagina.reverse().map((m) => ({ ...m, texto: textoSemEnderecoDoAnexo(m.texto) })),
+    mensagens: pagina.reverse().map(({wa_id,...m}) => ({ ...m, tem_id_provedor: !!wa_id, texto: textoSemEnderecoDoAnexo(m.texto) })),
     cursor_anterior: linhas.length > PAGINA && ultima ? [conversa, ultima.created_at, ultima.id].join("|") : null,
   };
 }
 
 export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendimento/[id]">) {
   try {
-    const a = await ator();
+    const a = await atorAtendimento();
     const { id } = await ctx.params;
     const { c, papel } = await carregar(id, a);
     const cursor = new URL(request.url).searchParams.get("antes");
@@ -91,7 +91,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
     const admin = supabaseAdmin();
     const [msgs, evs, equipe, respostas, opp, item, perfil] = await Promise.all([
       mensagensDaConversa(c.id, null),
-      admin.from("atendimento_eventos").select("id, acao, de_setor, para_setor, de_user, para_user, texto, autor, created_at")
+      admin.from("atendimento_eventos").select("id, acao, de_setor, para_setor, de_user, para_user, texto, autor, created_at, editada_em")
         .eq("conversa_id", c.id).order("created_at", { ascending: false }).limit(200),
       admin.from("profiles").select("user_id, nome, role, setores").in("role", ["admin_central", "analista_arini"]).eq("ativo", true).order("nome"),
       admin.from("atendimento_respostas").select("id, atalho, titulo, texto, setor").order("atalho"),
@@ -121,7 +121,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
       respostas: (respostas.data ?? []).filter((r) => !r.setor || r.setor === c.setor),
       oportunidade: opp.data, crm_item: item.data, perfil: contato, pipelines,
       setores: SETORES_ATENDIMENTO.map((s) => ({ id: s, nome: nomeSetor(s) })),
-      pode: { triar: podeTriar(papel), lead: temSetor(a, "comercial", "diretoria") },
+      pode: { editar: !a?.somenteLeitura, editar_whatsapp: !a?.somenteLeitura && !contatoSocial(c.telefone) && provedorWhatsapp()==="evolution", triar: podeTriar(papel), lead: temSetor(a, "comercial", "recepcao", "administrativo") },
       contato: { notas: notasContato.data ?? [], bloqueado: bloqueio.data ?? null, recursos0185: !notasContato.error },
       atendente: meuAtendente.data ?? null, ia: iaConfigurada(), etiquetas_catalogo: catalogo.data ?? [],
     }, CABECALHOS_PRIVADOS);
@@ -132,7 +132,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
 
 export async function POST(request: Request, ctx: RouteContext<"/api/admin/atendimento/[id]">) {
   try {
-    const a = await ator();
+    const a = await atorAtendimento();
+    if (a?.somenteLeitura) throw new Erro("Acesso somente de leitura.", 403);
     const { id } = await ctx.params;
     const { c, papel } = await carregar(id, a);
     const eu = a!.userId;
@@ -253,7 +254,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         break;
       }
       case "criar_lead": {
-        if (!temSetor(a, "comercial", "diretoria")) throw new Erro("Só o Comercial cria leads.", 403);
+        if (!temSetor(a, "comercial", "recepcao", "administrativo")) throw new Erro("Acesso à operação de leads necessário.", 403);
         if (c.opportunity_id) throw new Erro("Esta conversa já está ligada a uma negociação.");
         if (contatoSocial(c.telefone)) throw new Erro(`Contato do ${canalDoContatoRotulo(c.telefone)} não tem telefone: peça o WhatsApp do cliente e crie o lead por lá, ou abra no funil.`);
         const codigo = String(b.codigo_imovel ?? "").trim().toUpperCase();

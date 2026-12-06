@@ -1,17 +1,18 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirSetor } from "@/lib/setores-servidor";
 import { formatBRL } from "@/lib/format";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
 import { aba, CAMPO_COMPACTO, CODIGO, TABELA, TABELA_CAIXA, TBODY, TD, TH, THEAD, TR } from "@/components/admin/estilos";
-import { marcarTrazido } from "./acoes";
+import { abrirNaCaptacao } from "./acoes";
 
 export const metadata = { title: "CRM antigo" };
 
 type Registro = { id_antigo: string; dados: Record<string, unknown>; criado_em_antigo: string | null; trazido_em: string | null };
 const ABAS = [
   { id: "properties", rotulo: "Imóveis" }, { id: "leads", rotulo: "Leads" }, { id: "clients", rotulo: "Clientes" },
-  { id: "owners", rotulo: "Proprietários" }, { id: "expenses", rotulo: "Despesas" },
+  { id: "owners", rotulo: "Proprietários" },
 ] as const;
 const STATUS_ANTIGO: Record<string, string> = {
   publicado: "Publicado", aguardando_aprovacao_captacao: "Aguardando aprovação", em_marketing: "No marketing", vendido: "Vendido",
@@ -27,20 +28,26 @@ const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLo
  * para consulta, e a Captação marca cada imóvel quando o cadastra de novo.
  */
 export default async function CrmAntigo({ searchParams }: PageProps<"/admin/crm-antigo">) {
-  await exigirSetor("operacoes", "comercial");
   const sp = await searchParams;
+  if (sp.aba === "expenses") redirect("/admin/financeiro/despesas-importadas");
+  const usuario = await exigirSetor("operacoes", "administrativo", "comercial", "diretoria");
   const tab = ABAS.find((a) => a.id === sp.aba)?.id ?? "properties";
   const busca = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
   const admin = supabaseAdmin();
 
-  const [{ data, error }, contagens] = await Promise.all([
+  const [{ data, error }, contagens, espelhos, situacoes] = await Promise.all([
     admin.from("crm_antigo_registros").select("id_antigo, dados, criado_em_antigo, trazido_em").eq("tabela", tab)
       .order("criado_em_antigo", { ascending: false }).limit(2000),
     Promise.all(ABAS.map((a) => admin.from("crm_antigo_registros").select("id_antigo", { count: "exact", head: true }).eq("tabela", a.id).then((r) => [a.id, r.count ?? 0] as const))),
+    tab === "properties" ? admin.from("crm_negocios_imoveis").select("origem_id,property_id") : { data: [], error: null },
+    tab === "properties" ? admin.rpc("fn_crm_situacao_captacao") : { data: [], error: null },
   ]);
+  const imoveis = new Map((espelhos.data ?? []).map((p) => [p.origem_id, p.property_id]));
+  const classificacoes = new Map<string, string>((situacoes.data ?? []).map((item: { origem_id: string; situacao: string }) => [item.origem_id, item.situacao]));
   const total = Object.fromEntries(contagens);
   const termo = semAcento(busca);
-  const linhas = ((data ?? []) as Registro[]).filter((r) => !busca || semAcento(JSON.stringify(r.dados)).includes(termo));
+  const origem = typeof sp.origem === "string" ? sp.origem : undefined;
+  const linhas = ((data ?? []) as Registro[]).filter((r) => (!origem || origem === r.id_antigo) && (!busca || semAcento(JSON.stringify(r.dados)).includes(termo)));
   const link = (extra: Record<string, string>) => "?" + new URLSearchParams({ aba: tab, ...(busca ? { q: busca } : {}), ...extra });
 
   return (
@@ -54,12 +61,18 @@ export default async function CrmAntigo({ searchParams }: PageProps<"/admin/crm-
         </p>
       )}
 
+      {sp.falha && <p className="cartao p-4 text-sm" role="alert">{sp.falha === "conferencia"
+        ? "Confira a correspondência indicada na ficha antes de criar um rascunho."
+        : "Não foi possível preparar a ficha na captação."}</p>}
+      {(espelhos.error || situacoes.error) && <p className="cartao p-4 text-sm" role="alert">Não foi possível conferir os imóveis já vinculados à captação.</p>}
       <div className="flex flex-wrap items-center gap-2">
         {ABAS.map((a) => (
           <Link key={a.id} href={`?aba=${a.id}`} className={aba(a.id === tab)}>
             {a.rotulo} <span className="tabular-nums opacity-80">{total[a.id] ?? 0}</span>
           </Link>
         ))}
+        {usuario.setores.some((s) => s === "financeiro" || s === "administrativo") && <Link className={aba(false)} href="/admin/financeiro/despesas-importadas">Despesas</Link>}
+        {tab === "leads" && <Link className={aba(false)} href="/admin/leads/importados">Abrir leads importados</Link>}
         <form className="ml-auto flex gap-2">
           <input type="hidden" name="aba" value={tab} />
           <input name="q" defaultValue={busca} placeholder="Buscar…" aria-label="Buscar" className={CAMPO_COMPACTO} />
@@ -70,11 +83,9 @@ export default async function CrmAntigo({ searchParams }: PageProps<"/admin/crm-
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {linhas.map((r) => {
             const d = r.dados;
-            const foto = typeof d.foto_principal_url === "string" && /^https:\/\//.test(d.foto_principal_url) ? d.foto_principal_url : null;
+            const situacao = classificacoes.get(r.id_antigo);
             return (
               <article key={r.id_antigo} className={"cartao overflow-hidden !p-0 " + (r.trazido_em ? "opacity-60" : "")}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {foto ? <img src={foto} alt="" className="aspect-[16/9] w-full object-cover" loading="lazy" /> : <div className="aspect-[16/9] bg-superficie-2" />}
                 <div className="space-y-2 p-4">
                   <p className="flex items-center justify-between gap-2">
                     <span className={CODIGO}>{txt(d.codigo)}</span>
@@ -87,14 +98,13 @@ export default async function CrmAntigo({ searchParams }: PageProps<"/admin/crm-
                   </p>
                   {typeof d.descricao === "string" && d.descricao && <p className="line-clamp-3 text-sm text-texto-2">{d.descricao}</p>}
                   <div className="flex flex-wrap items-center gap-3 pt-1 text-sm">
-                    {r.trazido_em
-                      ? <span className="text-verde">Já cadastrado no sistema novo em {dia(r.trazido_em)}</span>
-                      : <Link href="/painel/novo" className="font-semibold text-verde hover:underline underline-offset-4">Cadastrar na captação</Link>}
-                    <form action={marcarTrazido} className="ml-auto">
+                    {imoveis.has(r.id_antigo)
+                      ? <Link href={`/admin/captacao/${imoveis.get(r.id_antigo)}`} className="font-semibold text-verde hover:underline">Abrir ficha na captação</Link>
+                      : r.trazido_em ? <span>Cadastro anterior marcado em {dia(r.trazido_em)}. Confira o vínculo.</span> : situacao === "conferir" ? <p>Confira o título e o código de origem. A correspondência requer revisão.</p> : situacao && usuario.equipe_acesso !== "leitura" && <form className="space-y-2" action={abrirNaCaptacao}>
                       <input type="hidden" name="id" value={r.id_antigo} />
-                      {r.trazido_em && <input type="hidden" name="desfazer" value="1" />}
-                      <button className="text-xs text-texto-2 underline-offset-4 hover:text-texto hover:underline">{r.trazido_em ? "Desfazer" : "Marcar como cadastrado"}</button>
-                    </form>
+                      {situacao === "origens_distintas" && <label className="flex items-start gap-2"><input required type="checkbox" name="confirmar_titulo" /> Conferi os dois códigos oficiais distintos com o mesmo título e quero criar uma ficha separada.</label>}
+                      <button className="font-semibold text-verde hover:underline">Trazer como rascunho</button>
+                    </form>}
                   </div>
                 </div>
               </article>
@@ -108,7 +118,6 @@ export default async function CrmAntigo({ searchParams }: PageProps<"/admin/crm-
             <thead className={THEAD}>
               {tab === "leads" && <tr><th className={TH}>Nome</th><th className={TH}>Telefone</th><th className={TH}>Origem</th><th className={TH}>Etapa</th><th className={TH}>Entrou em</th><th className={TH} /></tr>}
               {(tab === "clients" || tab === "owners") && <tr><th className={TH}>Nome</th><th className={TH}>Telefone</th><th className={TH}>E-mail</th><th className={TH}>Observações</th><th className={TH}>Cadastro</th></tr>}
-              {tab === "expenses" && <tr><th className={TH}>Vencimento</th><th className={TH}>Descrição</th><th className={TH}>Fornecedor</th><th className={TH + " text-right"}>Valor</th><th className={TH}>Status</th></tr>}
             </thead>
             <tbody className={TBODY}>
               {linhas.slice(0, 500).map((r) => {
@@ -120,12 +129,6 @@ export default async function CrmAntigo({ searchParams }: PageProps<"/admin/crm-
                     <td className={TD}>{txt(d.origem)}</td><td className={TD}>{txt(d.stage)}{d.descartado ? " (descartado)" : ""}</td>
                     <td className={TD}>{dia(r.criado_em_antigo)}</td>
                     <td className={TD + " text-right"}>{tel && <Link href={`/admin/atendimento/contatos?q=${tel}`} className="text-sm font-semibold text-verde hover:underline underline-offset-4">Ver contato</Link>}</td>
-                  </tr>
-                );
-                if (tab === "expenses") return (
-                  <tr key={r.id_antigo} className={TR}>
-                    <td className={TD}>{dia(d.vencimento)}</td><td className={TD}>{txt(d.descricao)}</td><td className={TD}>{txt(d.fornecedor)}</td>
-                    <td className={TD + " text-right tabular-nums"}>{d.valor ? formatBRL(Number(d.valor)) : "—"}</td><td className={TD}>{txt(d.status)}</td>
                   </tr>
                 );
                 return (

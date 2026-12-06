@@ -72,6 +72,8 @@ jobs:
           node --test scripts/testa-privacidade-espelho.mjs
           node --test scripts/testa-insumos-nota.mjs
           node --test scripts/testa-atestados.mjs
+          node --test scripts/testa-paridade-imobiliaria.mjs scripts/testa-widget-edicao-atendimento.mjs
+          node --test --test-concurrency=1 scripts/testa-unificacao-crm.mjs scripts/testa-producao-marketing-sql.mjs scripts/testa-paridade-financeiro-sql.mjs scripts/testa-paridade-ponto-acesso.mjs scripts/testa-ponto-antigo-sql.mjs scripts/testa-catalogo-atendimento-sql.mjs
 
       - name: Testar assinaturas, cartão e emissão fiscal com dados sintéticos
         env:
