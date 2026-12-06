@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CorpoMuitoGrande, limitarFluxo } from "@/lib/seguranca/corpo-limitado";
+import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 
 export const uuidApiCaixa = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const resumoToken = (valor: string) => createHash("sha256").update(valor).digest("hex");
@@ -20,6 +21,16 @@ export function erroPedidoToken(erro: unknown) {
 export async function usarTokenCaixa(req: Request, operacao: "ler" | "situacao") {
   const token = req.headers.get("authorization")?.match(/^Bearer (aibcaixa_[a-f0-9]{64})$/i)?.[1];
   if (!token) return respostaToken({ error: "Credencial indisponível." }, 401);
+  const db = supabaseAdmin();
+  const hash = resumoToken(token);
+  // O contador usa apenas o UUID de uma credencial vigente. A RPC revalida a autorização ao operar.
+  const credencial = await db.from("atendimento_api_tokens").select("id,caixa:atendimento_filas!inner(ativo,tipo)")
+    .eq("token_hash", hash).is("revogado_em", null).gt("expira_em", new Date().toISOString())
+    .eq("caixa.ativo", true).eq("caixa.tipo", "caixa").maybeSingle();
+  if (credencial.error) return respostaToken({ error: "Não foi possível consultar a Caixa." }, 503);
+  if (!credencial.data) return respostaToken({ error: "Credencial indisponível." }, 401);
+  const porCredencial = await limitar("caixa-api:credencial:" + credencial.data.id, 60, 60);
+  if (!porCredencial.permitido) return respostaLimite(porCredencial, "solicitações");
   const params = new URL(req.url).searchParams;
   let conversa: unknown = params.get("id"), status: unknown = null;
   const apos = params.get("apos");
@@ -37,8 +48,8 @@ export async function usarTokenCaixa(req: Request, operacao: "ler" | "situacao")
       (apos != null && (!uuidApiCaixa.test(apos) || conversa != null || operacao !== "ler"))) {
     return respostaToken({ error: "Identificador inválido." }, 400);
   }
-  const { data, error } = await supabaseAdmin().rpc("fn_atendimento_api_caixa", {
-    p_hash: resumoToken(token), p_operacao: operacao, p_conversa: conversa ?? null, p_status: status, p_apos: apos,
+  const { data, error } = await db.rpc("fn_atendimento_api_caixa", {
+    p_hash: hash, p_operacao: operacao, p_conversa: conversa ?? null, p_status: status, p_apos: apos,
   });
   if (!error) return respostaToken(data);
   if (error.code === "28000") return respostaToken({ error: "Credencial indisponível." }, 401);
