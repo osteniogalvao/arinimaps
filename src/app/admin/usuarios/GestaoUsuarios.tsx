@@ -122,7 +122,7 @@ export default function GestaoUsuarios({
           <div key={m.user_id} className="px-5 py-4 flex items-center gap-4 flex-wrap text-[0.95rem] transition-colors hover:bg-superficie-2/50">
             <div className="flex-1 min-w-44">
               <p className="font-semibold text-texto">
-                {m.nome || "—"}
+                <Link className="text-verde hover:underline" href={`/admin/usuarios/${m.user_id}`}>{m.nome || "Ficha da equipe"}</Link>
                 {m.user_id === souEu && <span className="ml-2 text-sm font-normal text-texto-2">(você)</span>}
               </p>
               <p className="text-sm text-texto-2">{m.email}</p>

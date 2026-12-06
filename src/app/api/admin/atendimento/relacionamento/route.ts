@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { atorAtendimento,papelAtendimento,podeVer } from "@/lib/atendimento";
+import { atorAtendimento,papelAtendimento,podeVer,filtroVisivel } from "@/lib/atendimento";
 import { acoesValidas,condicoesValidas,EVENTOS,idValido } from "@/lib/atendimento-relacionamento";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
@@ -9,12 +9,16 @@ const ok=(v:unknown={ok:true})=>NextResponse.json(v,{headers:{"Cache-Control":"p
 const txt=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
 export async function GET(){
   const a=await atorAtendimento();
-  if(!a || await papelAtendimento(a)==="atendente")return erro("Acesso aos relatórios do atendimento necessário.",403);
-  const db=supabaseAdmin(),abertas=()=>db.from("atendimento_conversas").select("id",{count:"exact",head:true});
+  const papel=a?await papelAtendimento(a):"atendente";
+  if(!a || papel==="atendente")return erro("Acesso aos relatórios do atendimento necessário.",403);
+  const db=supabaseAdmin(),escopo=filtroVisivel(a,papel);
+  const abertas=()=>{const r=db.from("atendimento_conversas").select("id",{count:"exact",head:true});return escopo?r.or(escopo):r;};
+  let antiga=db.from("atendimento_conversas").select("id,codigo,ultima_entrada_em");
+  if(escopo)antiga=antiga.or(escopo);
   const [ab,pend,sem,aguardando,maisAntiga,agentes]=await Promise.all([
     abertas().eq("status","aberta"),abertas().eq("status","pendente"),abertas().eq("status","aberta").is("responsavel",null),
     abertas().eq("status","aberta").gt("nao_lidas",0),
-    db.from("atendimento_conversas").select("id,codigo,ultima_entrada_em").eq("status","aberta").gt("nao_lidas",0)
+    antiga.eq("status","aberta").gt("nao_lidas",0)
       .not("ultima_entrada_em","is",null).order("ultima_entrada_em").order("id").limit(1).maybeSingle(),
     db.rpc("fn_atendimento_agentes_ao_vivo",{p_ator:a.userId}),
   ]);

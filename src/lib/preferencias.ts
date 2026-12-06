@@ -1,3 +1,5 @@
+import { paletaValida, type PaletaAtendimento } from "./atendimento-paleta";
+
 /**
  * Preferências da conta (roadmap 5.10): tema e ajustes que acompanham a pessoa
  * em qualquer aparelho. Moram em `profiles.preferencias` (jsonb) e são lidas e
@@ -20,6 +22,7 @@ export type TemaPreferido = "claro" | "escuro" | "sistema";
 export type BaseMapa = "satelite" | "mapa";
 
 export type Preferencias = {
+  atendimento_cor: PaletaAtendimento | "auto";
   /** "sistema" = segue o aparelho (prefers-color-scheme) */
   tema: TemaPreferido;
   /** base inicial do mapa interativo */
@@ -31,6 +34,7 @@ export type Preferencias = {
 };
 
 export const PREFERENCIAS_PADRAO: Preferencias = {
+  atendimento_cor: "auto",
   tema: "sistema",
   mapa_base: "satelite",
   camada_car: true,
@@ -43,6 +47,7 @@ export const CHAVE_PREFERENCIAS = "arini:preferencias";
 export function normalizar(bruto: unknown, base: Preferencias = PREFERENCIAS_PADRAO): Preferencias {
   const b = (bruto && typeof bruto === "object" ? bruto : {}) as Record<string, unknown>;
   return {
+    atendimento_cor: b.atendimento_cor==="auto"||paletaValida(b.atendimento_cor)?b.atendimento_cor:base.atendimento_cor,
     tema: b.tema === "claro" || b.tema === "escuro" || b.tema === "sistema" ? b.tema : base.tema,
     mapa_base: b.mapa_base === "satelite" || b.mapa_base === "mapa" ? b.mapa_base : base.mapa_base,
     camada_car: typeof b.camada_car === "boolean" ? b.camada_car : base.camada_car,

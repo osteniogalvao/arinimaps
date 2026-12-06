@@ -16,14 +16,15 @@ const FUSO = "America/Sao_Paulo";
  * já pode ver no atendimento.
  */
 export default async function ContatosAtendimento({ searchParams }: PageProps<"/admin/atendimento/contatos">) {
-  const { a, papel, triagem, diretoria } = await acessoAtendimento();
+  const { a, papel, diretoria } = await acessoAtendimento();
   const sp = await searchParams;
   const filtro = filtroContatos(sp);
   const { busca, canal, perfil } = filtro;
-  const verBloqueados = sp.ver === "bloqueados" && triagem;
+  const consultarBloqueios=diretoria||papel==="recepcao"&&a.recepcaoVeAtribuidas===true;
+  const verBloqueados = sp.ver === "bloqueados" && consultarBloqueios;
   const [{ contatos, error }, bloqueadosR] = await Promise.all([
     verBloqueados ? Promise.resolve({ contatos: [], error: null }) : lerContatos(a, papel, filtro),
-    triagem ? supabaseAdmin().from("atendimento_bloqueados").select("telefone, nome, motivo, bloqueado_por, created_at").order("created_at", { ascending: false }).limit(500)
+    consultarBloqueios ? supabaseAdmin().from("atendimento_bloqueados").select("telefone, nome, motivo, bloqueado_por, created_at").order("created_at", { ascending: false }).limit(500)
       : Promise.resolve({ data: null, error: null }),
   ]);
   const bloqueados = bloqueadosR.error ? null : bloqueadosR.data ?? [];
@@ -39,7 +40,7 @@ export default async function ContatosAtendimento({ searchParams }: PageProps<"/
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Link href="?" aria-current={!verBloqueados ? "page" : undefined}
           className={"rounded-full border px-4 py-1.5 " + (!verBloqueados ? "border-verde bg-verde/12 font-semibold" : "border-linha text-texto-2")}>Todos os contatos</Link>
-        {triagem && (
+        {consultarBloqueios && (
           <Link href="?ver=bloqueados" aria-current={verBloqueados ? "page" : undefined}
             className={"rounded-full border px-4 py-1.5 " + (verBloqueados ? "border-verde bg-verde/12 font-semibold" : "border-linha text-texto-2")}>
             Bloqueados{bloqueados?.length ? ` (${bloqueados.length})` : ""}

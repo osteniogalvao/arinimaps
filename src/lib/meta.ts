@@ -133,6 +133,7 @@ export async function numeroDaApiWhatsapp() {
 
 /** Telefone brasileiro só com dígitos e DDI 55. */
 export function telefoneWhatsapp(t: string | null | undefined) {
+  if (t?.startsWith("wa:")) return null;
   const d = String(t ?? "").replace(/\D/g, "");
   if (d.length < 10) return null;
   return d.startsWith("55") && d.length >= 12 ? d : `55${d}`;
@@ -140,6 +141,7 @@ export function telefoneWhatsapp(t: string | null | undefined) {
 
 /** WhatsApp: mensagem de texto (dentro das 24 h depois da última mensagem do cliente). */
 export async function enviarWhatsapp(telefone: string, texto: string, canal?: string) {
+  if (telefone.startsWith("wa:")) return (await import("@/lib/whatsapp/linhas")).enviarNaLinha(telefone, texto);
   if (viaEvolution()) return naEvolution(() => evolutionTexto(telefone, texto, canal));
   const phoneId = canal || process.env.WHATSAPP_PHONE_ID;
   if (!whatsappConfigurado() || !phoneId) throw new MetaErro("WhatsApp não configurado (WHATSAPP_TOKEN e WHATSAPP_PHONE_ID).");
@@ -174,6 +176,7 @@ export async function enviarArquivoWhatsapp(telefone: string, a: { tipo: "image"
 
 /** WhatsApp: apaga para todos uma mensagem enviada pela ARINI (só pela Evolution). */
 export async function apagarWhatsapp(telefone: string, waId: string) {
+  if (telefone.startsWith("wa:") || waId.startsWith("waL:")) throw new MetaErro("A exclusão do provedor não está habilitada para esta linha.");
   if (!viaEvolution()) throw new MetaErro("Apagar mensagem só funciona com o WhatsApp conectado pela Evolution.");
   return naEvolution(() => evolutionApagar(telefone, waId));
 }

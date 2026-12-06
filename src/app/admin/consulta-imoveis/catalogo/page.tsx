@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Search, MapPin, Bed, Bath, Car, Maximize2, Pencil, ExternalLink } from "lucide-react";
-import { exigirCrm2, isDiretoria } from "@/lib/crm2/sessao";
+import { exigirCrm2 } from "@/lib/crm2/sessao";
+import { editaPeloCatalogo, SETORES_CATALOGO } from "@/lib/crm2/acesso-captacao";
 import { listarImoveis } from "@/lib/crm2/imoveis";
 import { Card, CardContent } from "@/components/crm2/ui/card";
 import { Badge } from "@/components/crm2/ui/badge";
@@ -20,9 +21,9 @@ const DISPONIBILIDADE: Partial<Record<EtapaImovel, { label: string; className: s
 
 /** Consulta de imóveis do CRM antigo (balcão/telefone): só dados não sensíveis. */
 export default async function ConsultaCrm2({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const profile = await exigirCrm2(["comercial", "marketing", "operacoes", "juridico", "financeiro", "administrativo", "recepcao"]);
+  const profile = await exigirCrm2(SETORES_CATALOGO);
   const q = ((await searchParams).q ?? "").trim();
-  const podeEditar = isDiretoria(profile) || profile.setores.includes("operacoes");
+  const podeEditar = editaPeloCatalogo(profile);
   const list = (await listarImoveis({ q, status: ["aprovado", "publicado", "em_negociacao", "vendido"], limite: 100 }))
     .filter((p) => DISPONIBILIDADE[p.etapa]);
 
@@ -35,7 +36,7 @@ export default async function ConsultaCrm2({ searchParams }: { searchParams: Pro
       <form className="flex gap-2">
         <div className="relative flex-1">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input name="q" placeholder="Buscar por código ou bairro…" defaultValue={q} className="w-full h-10 pl-9 pr-3 rounded-md border bg-white text-sm" />
+          <input name="q" placeholder="Buscar por código, bairro ou cidade…" defaultValue={q} className="w-full h-10 pl-9 pr-3 rounded-md border bg-white text-sm" />
         </div>
         <Button type="submit" variant="gold">Buscar</Button>
       </form>

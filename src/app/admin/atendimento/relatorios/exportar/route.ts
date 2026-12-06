@@ -2,7 +2,7 @@ import { logAudit } from "@/lib/audit";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { celulaCsv } from "@/lib/crm-comercial";
-import { atorAtendimento, canalDoContatoRotulo, contatoRotulo, nomeSetor, papelAtendimento } from "@/lib/atendimento";
+import { filtroVisivel, atorAtendimento, canalDoContatoRotulo, contatoRotulo, nomeSetor, papelAtendimento } from "@/lib/atendimento";
 import { periodoRelatorio } from "@/lib/atendimento-periodo";
 
 const STATUS: Record<string, string> = { aberta: "Aberta", pendente: "Aguardando cliente", resolvida: "Resolvida" };
@@ -15,16 +15,18 @@ const quando = (d: string | null) => (d ? new Date(d).toLocaleString("pt-BR", { 
  */
 export async function GET(request: Request) {
   const a = await atorAtendimento();
-  if (!a?.ehArini || (await papelAtendimento(a)) === "atendente") return new Response("Restrito à recepção e à Diretoria.", { status: 403 });
+  const papel=a?await papelAtendimento(a):"atendente";
+  if (!a?.ehArini || papel === "atendente") return new Response("Restrito à recepção e à Diretoria.", { status: 403 });
   const limite = await limitar(`atendimento:exportar:${a.userId}`, 10, 600);
   if (!limite.permitido) return respostaLimite(limite, "exportação");
   const q = Object.fromEntries(new URL(request.url).searchParams);
   const p = periodoRelatorio(q);
   const ate = p.ate ?? new Date(Date.now() + 60_000).toISOString();
   const admin = supabaseAdmin();
-  const { data, error } = await admin.from("atendimento_conversas")
-    .select("id, codigo, telefone, nome, setor, responsavel, status, etiquetas, created_at, resolvida_em, ultima_mensagem_em")
-    .gte("created_at", p.desde).lt("created_at", ate).order("created_at").limit(10000);
+  let consulta = admin.from("atendimento_conversas")
+    .select("id, codigo, telefone, nome, setor, responsavel, status, etiquetas, created_at, resolvida_em, ultima_mensagem_em");
+  const escopo=filtroVisivel(a,papel);if(escopo)consulta=consulta.or(escopo);
+  const {data,error}=await consulta.gte("created_at", p.desde).lt("created_at", ate).order("created_at").limit(10000);
   if (error) return new Response("Falha ao ler as conversas.", { status: 503 });
   const conversas = data ?? [];
 

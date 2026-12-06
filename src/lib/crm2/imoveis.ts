@@ -102,13 +102,17 @@ export async function capasDe(ids: string[]): Promise<Map<string, string>> {
 
 /** Lista de imóveis (sem os de demonstração). `status` filtra pelos status do Arini Brasil. */
 export async function listarImoveis(f: { status?: string[]; q?: string; tipo?: string; limite?: number; captador?: string; comCapa?: boolean } = {}): Promise<ImovelV2[]> {
-  let q = supabaseAdmin().from("properties").select(CAMPOS_IMOVEL).eq("demonstracao", false).order("created_at", { ascending: false });
+  const termo = (f.q ?? "").slice(0, 100).replace(/[^\p{L}\p{M}\p{N}\s-]/gu, " ").trim();
+  const campos = termo ? CAMPOS_IMOVEL + ",cidade_buscada:municipalities!properties_municipality_id_fkey()" : CAMPOS_IMOVEL;
+  let q = supabaseAdmin().from("properties").select(campos).eq("demonstracao", false).order("created_at", { ascending: false });
   if (f.status?.length) q = q.in("status", f.status);
   if (f.tipo === "urbano" || f.tipo === "rural") q = q.eq("tipo", f.tipo);
   if (f.captador) q = q.or(`captador_user_id.eq.${f.captador},created_by.eq.${f.captador}`);
-  if (f.q) {
-    const t = f.q.replace(/[%,()*]/g, " ").trim();
-    if (t) q = q.or(`codigo.ilike.%${t}%,titulo.ilike.%${t}%,caracteristicas->>bairro.ilike.%${t}%,caracteristicas->>endereco_informado.ilike.%${t}%`);
+  if (termo) {
+    const like = `%${termo}%`;
+    const camposTexto = ["codigo", "titulo", "caracteristicas->>bairro", "caracteristicas->>cidade", "caracteristicas->>endereco", "caracteristicas->>endereco_informado"];
+    q = q.ilike("cidade_buscada.nome", like)
+      .or([...camposTexto.map((campo) => `${campo}.ilike.${like}`), "cidade_buscada.not.is.null"].join(","));
   }
   const { data, error } = await q.limit(f.limite ?? 300);
   if (error) throw new Error("Não foi possível ler os imóveis: " + error.message);

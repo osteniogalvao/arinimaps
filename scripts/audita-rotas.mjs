@@ -79,6 +79,7 @@ const EXCECOES_AUTH = {
   "/api/webhooks/email": "GET informa o serviço; POST confere o segredo exclusivo da caixa ou assinatura Svix com timestamp",
   "/api/webhooks/sms": "GET informa o serviço; POST exige caixa ativa, credencial específica e destinatário compatível",
   "/api/webhooks/api": "GET informa o serviço; POST exige identificador da caixa ativa e sua credencial exclusiva",
+  "/api/webhooks/whatsapp/linhas/[id]": "entrada da caixa ativa confere segredo ou assinatura Meta por linha e identificador do provedor",
   "/api/webhooks/whatsapp": "webhook da Meta: GET confere WHATSAPP_VERIFY_TOKEN, POST confere a assinatura HMAC (WHATSAPP_APP_SECRET)",
   "/api/webhooks/whatsapp/evolution": "webhook da Evolution: POST confere EVOLUTION_WEBHOOK_TOKEN (query ou cabeçalho, comparação em tempo constante)",
   "/api/webhooks/telegram": "webhook do bot do Telegram: POST confere TELEGRAM_WEBHOOK_SECRET no cabeçalho, comparação em tempo constante",

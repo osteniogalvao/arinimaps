@@ -46,9 +46,9 @@ const FILA_IMOVEIS: Partial<Record<SetorId, { titulo: string; texto: string; vaz
   },
 };
 
-export default function MesaSetor({ setor, hoje, conversas, conversasErro, funis, agenda, tarefas, tarefasErro, imoveis = null, avisos = [], observacoes = [] }: {
+export default function MesaSetor({ setor, hoje, caixa: resumo, funis, agenda, tarefas, tarefasErro, imoveis = null, avisos = [], observacoes = [] }: {
   setor: Setor; hoje: string;
-  conversas: ConversaMesa[]; conversasErro: boolean;
+  caixa: { data: ConversaMesa[]; total: number; semResponsavel: number; naoLidas: number; error: boolean } | null;
   funis: Funil[];
   agenda: { itens: CompromissoSetor[]; falhas: string[] };
   tarefas: TarefaMesa[]; tarefasErro: boolean;
@@ -57,22 +57,23 @@ export default function MesaSetor({ setor, hoje, conversas, conversasErro, funis
   const fila = FILA_IMOVEIS[setor.id];
   const id: SetorId = setor.id;
   const diretoria = id === "diretoria";
-  const listaConversas = conversas;
-  const semDono = listaConversas.filter((c) => !c.responsavel).length;
-  const naoLidas = listaConversas.filter((c) => c.nao_lidas > 0).length;
+  const temCaixa = resumo !== null;
+  const listaConversas = resumo?.data ?? [];
+  const totalConversas = resumo?.total ?? 0;
+  const semDono = resumo?.semResponsavel ?? 0;
+  const naoLidas = resumo?.naoLidas ?? 0;
   const caixa = diretoria ? "central" : `setor:${id}`;
   const listaTarefas = tarefas;
   const tarefasAtrasadas = listaTarefas.filter((t) => t.prazo && t.prazo.slice(0, 10) < hoje).length;
-  const rConversas = { error: conversasErro };
   const rTarefas = { error: tarefasErro };
 
   return (
     <div className="space-y-8">
       <CabecalhoPagina eyebrow="Setor" titulo={setor.nome} subtitulo={setor.descricao}
         acoes={<>
-          <Link href={`/admin/atendimento?caixa=${encodeURIComponent(caixa)}`} className="btn-verde inline-flex items-center gap-2 px-4 py-2 text-sm">
+          {temCaixa && <Link href={`/admin/atendimento?caixa=${encodeURIComponent(caixa)}`} className="btn-verde inline-flex items-center gap-2 px-4 py-2 text-sm">
             <MessagesSquare className="size-4" /> Atender
-          </Link>
+          </Link>}
           <Link href={`/admin/agenda-setores?setor=${id}&agendar=1#reuniao`} className="btn-contorno inline-flex items-center gap-2 px-4 py-2 text-sm">
             <CalendarPlus className="size-4" /> Agendar
           </Link>
@@ -119,7 +120,7 @@ export default function MesaSetor({ setor, hoje, conversas, conversasErro, funis
       {/* o caminho do trabalho, na ordem em que ele acontece */}
       <ol className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-label="Etapas do trabalho no setor">
         {[
-          ["Atender", `${listaConversas.length} conversa${listaConversas.length === 1 ? "" : "s"}`, "#atendimento"],
+          ...(temCaixa ? [["Atender", resumo.error ? "Fila indisponível" : `${totalConversas} conversa${totalConversas === 1 ? "" : "s"}`, "#atendimento"]] : []),
           ["Conduzir no funil", `${funis.reduce((s, f) => s + f.abertos, 0)} em aberto`, "#funil"],
           ["Agendar", `${agenda.itens.length} nos próximos 14 dias`, "#agenda"],
           ["Cumprir tarefas", `${listaTarefas.length} aberta${listaTarefas.length === 1 ? "" : "s"}`, "#tarefas"],
@@ -138,18 +139,18 @@ export default function MesaSetor({ setor, hoje, conversas, conversasErro, funis
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* 1. atendimento */}
-        <Bloco id="atendimento" numero={1} icone={MessagesSquare} titulo={diretoria ? "Caixa central" : "Atendimento do setor"}
+        {temCaixa && <Bloco id="atendimento" numero={1} icone={MessagesSquare} titulo={diretoria ? "Caixa central" : "Atendimento do setor"}
           acao={{ href: `/admin/atendimento?caixa=${encodeURIComponent(caixa)}`, rotulo: "Abrir atendimento" }}>
-          {rConversas.error ? <p className="text-sm text-texto-2">Atendimento indisponível no momento.</p> : <>
+          {resumo.error ? <p className="text-sm text-texto-2">Atendimento indisponível no momento.</p> : <>
             <div className="flex flex-wrap gap-2">
-              <Etiqueta tom="verde">{listaConversas.length} em aberto</Etiqueta>
+              <Etiqueta tom="verde">{totalConversas} em aberto</Etiqueta>
               {semDono > 0 && <Etiqueta tom="ouro">{semDono} sem responsável</Etiqueta>}
               {naoLidas > 0 && <Etiqueta tom="alerta">{naoLidas} com mensagem nova</Etiqueta>}
             </div>
             <Lista vazio="Nenhuma conversa esperando o setor.">
               {listaConversas.slice(0, 5).map((c) => (
                 <li key={c.id}>
-                  <Link href={`/admin/atendimento?caixa=${encodeURIComponent(caixa)}&c=${c.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-superficie-2">
+                  <Link href={`/admin/atendimento?caixa=${encodeURIComponent(caixa)}&conversa=${c.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-superficie-2">
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-texto">{c.nome || c.telefone}</span>
                       {c.ultimo_texto && <span className="block truncate text-sm text-texto-2">{c.ultimo_texto}</span>}
@@ -161,7 +162,7 @@ export default function MesaSetor({ setor, hoje, conversas, conversasErro, funis
               ))}
             </Lista>
           </>}
-        </Bloco>
+        </Bloco>}
 
         {/* 2. funil (pipeline), etapa por etapa */}
         <Bloco id="funil" numero={2} icone={Kanban} titulo="CRM do setor"

@@ -28,6 +28,7 @@ export default async function EquipePorSetor() {
             a recepção do WhatsApp, em <Link href="/admin/atendimento/configurar" className="font-semibold text-verde underline">Menu do WhatsApp e recepção</Link>.</>}
         </>}
       />
+      {diretoria&&<Link href="/admin/equipe/identidades" className="btn-contorno inline-flex px-4 py-2">Vincular identidades e históricos da imobiliária</Link>}
       {semMigration && (
         <p role="alert" className="rounded-xl border border-alerta/40 bg-alerta/10 px-4 py-3 text-sm font-semibold text-alerta">
           Falta rodar a migration 0161 no Supabase. Até lá dá para ver e mudar os setores, mas não a função nem os gestores.

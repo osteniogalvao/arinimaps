@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Copy, Crown, Link2, Plus, UserMinus, X } from "lucide-react";
 import { enviarJson } from "@/lib/api/enviar";
 import { SETORES } from "@/lib/setores";
@@ -255,7 +256,7 @@ export default function EquipeSetores({ pessoas, souEu, diretoria, gere, semMigr
                     <li key={p.user_id} className={"px-5 py-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 " + (p.ativo ? "" : "opacity-60")}>
                       <div className="min-w-40 flex-1">
                         <p className="font-semibold text-texto">
-                          {p.nome}{p.user_id === souEu && <span className="ml-1.5 text-sm font-normal text-texto-2">(você)</span>}
+                          {diretoria || setorUnico === "administrativo" ? <Link className="text-verde hover:underline" href={`/admin/usuarios/${p.user_id}`}>{p.nome}</Link> : p.nome}{p.user_id === souEu && <span className="ml-1.5 text-sm font-normal text-texto-2">(você)</span>}
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <Funcao key={p.cargo ?? ""} p={p} pode={podeFuncao(p)}

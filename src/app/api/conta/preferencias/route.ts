@@ -36,7 +36,7 @@ export async function PATCH(request: Request) {
   const parcial = parcialValido(await request.json().catch(() => ({})));
   if (!Object.keys(parcial).length) {
     return falha(400, "nada_valido", "Nenhuma preferência válida enviada.", {
-      solucao: "Use tema (claro/escuro/sistema), mapa_base (satelite/mapa), camada_car ou emails_novidades (true/false).",
+      solucao: "Use tema (claro/escuro/sistema), atendimento_cor (auto ou uma paleta), mapa_base (satelite/mapa), camada_car ou emails_novidades (true/false).",
     });
   }
   const admin = supabaseAdmin();

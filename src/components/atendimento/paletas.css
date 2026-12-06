@@ -1,0 +1,14 @@
+/* O menu, as mensagens recebidas e os demais setores conservam a identidade da Central. */
+.caixa-paleta { --acao-caixa:#1e4934; --bolha-caixa:#1e4934; --texto-bolha:#fff; --texto-acao:#fff; }
+.caixa-paleta[data-paleta="whatsapp"] { --acao-caixa:#00a884; --bolha-caixa:#005c4b; --texto-acao:#031710; }
+.caixa-paleta[data-paleta="grafite"] { --acao-caixa:#f5f5f5; --bolha-caixa:#37373d; --texto-acao:#161619; }
+.caixa-paleta[data-paleta="azul"] { --acao-caixa:#3b82f6; --bolha-caixa:#25457e; --texto-acao:#091a32; }
+.caixa-paleta[data-paleta="dourado"] { --acao-caixa:#f8bf32; --bolha-caixa:#f8bf32; --texto-acao:#231a07; --texto-bolha:#231a07; }
+:root[data-tema="claro"] .caixa-paleta { --acao-caixa:#0e3622; --bolha-caixa:#0e3622; --texto-acao:#fff; --texto-bolha:#fff; }
+:root[data-tema="claro"] .caixa-paleta[data-paleta="whatsapp"] { --acao-caixa:#006857; --bolha-caixa:#d9fdd3; --texto-bolha:#14391e; }
+:root[data-tema="claro"] .caixa-paleta[data-paleta="grafite"] { --acao-caixa:#1c1c1c; --bolha-caixa:#212121; }
+:root[data-tema="claro"] .caixa-paleta[data-paleta="azul"] { --acao-caixa:#1d4fd8; --bolha-caixa:#1d4fd8; }
+:root[data-tema="claro"] .caixa-paleta[data-paleta="dourado"] { --acao-caixa:#092316; --bolha-caixa:#092316; }
+.caixa-paleta .btn-verde { background-color:var(--acao-caixa); color:var(--texto-acao); }
+.caixa-paleta .bolha-saida { background-color:var(--bolha-caixa); color:var(--texto-bolha); }
+.caixa-paleta .bolha-saida .detalhe-envio { color:var(--texto-bolha); opacity:.85; }

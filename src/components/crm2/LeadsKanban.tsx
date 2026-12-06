@@ -1,92 +1,75 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Phone, Mail, Building2 } from "lucide-react";
-import { LEAD_STAGES, type LeadStage } from "@/lib/crm2/tipos";
+import { LEAD_STAGES, ORIGENS_LEAD, type LeadStage } from "@/lib/crm2/tipos";
 import { chamar } from "@/lib/crm2/api";
 import { formatDateBR } from "@/lib/crm2/utils";
 
 export type CartaoLead = {
-  id: string; coluna: LeadStage; etapa: string; nome: string; origem: string;
-  telefone: string | null; email: string | null; imovel: string | null; em: string;
+  tipo: "importado" | "qualificacao" | "oportunidade"; id: string; coluna: string; etapa: string; nome: string; origem: string;
+  tem_telefone: boolean; tem_email: boolean; imovel: string | null; em: string; arquivado: boolean; encerrado: boolean;
 };
+export type ColunaLeads = { key: string; label: string; color: string; total: number; cartoes: CartaoLead[]; anterior?: string; proxima?: string };
 
-const PAGINA = 10;
-
-/**
- * Kanban de leads do CRM antigo. Arrastar um cartão (ou escolher no menu do
- * cartão, no celular) muda a etapa da oportunidade pela mesma rota da versão 1,
- * com as mesmas regras (imóvel vai para "em negociação" na proposta etc.).
- */
-export function LeadsKanban({ inicial, podeMover }: { inicial: CartaoLead[]; podeMover: boolean }) {
-  const [cartoes, setCartoes] = useState(inicial);
-  const [arrastando, setArrastando] = useState<string | null>(null);
-  const [sobre, setSobre] = useState<LeadStage | null>(null);
-  const [mostrar, setMostrar] = useState<Record<string, number>>({});
+export function LeadsKanban({ colunas, podeMover }: { colunas: ColunaLeads[]; podeMover: boolean }) {
+  const [arrastando, setArrastando] = useState<CartaoLead | null>(null);
+  const [sobre, setSobre] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [gravando, setGravando] = useState(false);
+  const emCurso = useRef(false);
+  const router = useRouter();
+  const [atualizando, transicao] = useTransition();
 
-  async function mover(id: string, para: LeadStage) {
-    const c = cartoes.find((x) => x.id === id);
-    if (!podeMover || !c || c.coluna === para) return;
-    const etapa = LEAD_STAGES.find((s) => s.key === para)!.etapa;
-    let motivo: string | undefined;
-    if (para === "perdido") {
-      motivo = window.prompt("Motivo da perda (opcional):") ?? undefined;
-    }
-    const antes = cartoes;
-    setCartoes((cs) => cs.map((x) => (x.id === id ? { ...x, coluna: para, etapa } : x)));
-    setErro(null);
-    const r = await chamar(`/api/oportunidades/${id}`, "PATCH", { acao: "etapa", etapa, motivo });
-    if (!r.ok) { setCartoes(antes); setErro(r.erro); }
+  async function mover(c: CartaoLead, para: LeadStage) {
+    if (!podeMover || c.arquivado || c.encerrado || emCurso.current || atualizando || c.coluna === para) return;
+    const destino = LEAD_STAGES.find(s => s.key === para);
+    if (!destino) return;
+    const motivo = c.tipo === "oportunidade" && para === "perdido" ? window.prompt("Motivo da perda (opcional)") : undefined;
+    if (motivo === null) return;
+    emCurso.current = true;
+    setGravando(true); setErro(null);
+    try {
+      const r = c.tipo === "oportunidade"
+        ? await chamar(`/api/oportunidades/${c.id}`, "PATCH", { acao: "etapa", etapa: destino.etapa, etapa_esperada_quadro: c.etapa, motivo })
+        : await chamar("/api/admin/crm-comercial/quadro", "PATCH", { tipo: c.tipo, id: c.id, de: c.coluna, para });
+      if (!r.ok) setErro(r.erro);
+      transicao(() => router.refresh());
+    } finally { emCurso.current = false; setGravando(false); }
   }
-
-  return (
-    <div className="space-y-2">
-      {erro && <p role="alert" className="text-sm text-red-600">{erro}</p>}
-      <div className="flex gap-3 overflow-x-auto pb-2">
-        {LEAD_STAGES.map((col) => {
-          const daColuna = cartoes.filter((c) => c.coluna === col.key);
-          const limite = mostrar[col.key] ?? PAGINA;
-          return (
-            <div key={col.key}
-              onDragOver={(e) => { e.preventDefault(); setSobre(col.key); }}
-              onDragLeave={() => setSobre((s) => (s === col.key ? null : s))}
-              onDrop={(e) => { e.preventDefault(); setSobre(null); if (arrastando) mover(arrastando, col.key); setArrastando(null); }}
-              className={`w-72 flex-shrink-0 rounded-lg border flex flex-col transition-colors ${sobre === col.key ? "bg-gold/10 border-gold" : "bg-muted/40"}`}>
-              <div className="shrink-0 px-3 pt-3 pb-2 rounded-t-lg bg-muted/95 border-b border-black/5 flex items-center justify-between">
-                <div className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${col.color}`} /><h3 className="font-semibold text-arini text-sm">{col.label}</h3></div>
-                <span className="text-xs text-muted-foreground">{daColuna.length}</span>
-              </div>
-              <div className="p-3 space-y-2 min-h-[60px] max-h-[62vh] overflow-y-auto overscroll-contain">
-                {daColuna.slice(0, limite).map((c) => (
-                  <div key={c.id} draggable={podeMover} onDragStart={() => setArrastando(c.id)} onDragEnd={() => setArrastando(null)}
-                    className={`bg-white rounded-md border p-3 shadow-sm hover:border-gold transition-colors cursor-grab ${arrastando === c.id ? "opacity-40" : ""}`}>
-                    <Link href={`/admin/leads/ficha/${c.id}`} draggable={false} className="block">
-                      <div className="font-medium text-arini text-sm">{c.nome}</div>
-                      <div className="text-xs text-muted-foreground mt-0.5">{c.origem}</div>
-                      <div className="flex items-center gap-3 mt-2 text-muted-foreground text-xs">
-                        {c.telefone && <Phone size={12} />}
-                        {c.email && <Mail size={12} />}
-                        {c.imovel && <span className="inline-flex items-center gap-1"><Building2 size={12} /> {c.imovel}</span>}
-                      </div>
-                      <div className="text-[10px] text-muted-foreground mt-2">{formatDateBR(c.em)}</div>
-                    </Link>
-                    <select disabled={!podeMover} aria-label="Mover para" value={c.coluna} onChange={(e) => mover(c.id, e.target.value as LeadStage)}
-                      className="mt-2 w-full rounded border bg-white px-1 py-0.5 text-[11px] text-muted-foreground">
-                      {LEAD_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-                    </select>
-                  </div>
-                ))}
-                {daColuna.length > limite && (
-                  <button type="button" onClick={() => setMostrar((m) => ({ ...m, [col.key]: limite + PAGINA }))}
-                    className="w-full text-xs text-arini hover:text-gold-dark py-1">Ver mais ({daColuna.length - limite})</button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+  return <div className="space-y-2">
+    {erro && <p role="alert" className="text-sm text-red-600">{erro}</p>}
+    <div className="flex gap-3 overflow-x-auto pb-2">
+      {colunas.map(col => <section key={col.key} aria-label={col.label}
+        onDragOver={e => { if (arrastando && col.key !== "sem_etapa") { e.preventDefault(); setSobre(col.key); } }}
+        onDragLeave={() => setSobre(null)}
+        onDrop={e => { e.preventDefault(); setSobre(null); if (arrastando) void mover(arrastando, col.key as LeadStage); setArrastando(null); }}
+        className={`w-72 shrink-0 rounded-lg border flex flex-col ${sobre === col.key ? "bg-gold/10 border-gold" : "bg-muted/40"}`}>
+        <header className="flex items-center justify-between border-b px-3 py-2 text-sm"><h3 className="font-semibold"><span className={`mr-2 inline-block h-2 w-2 rounded-full ${col.color}`} />{col.label}</h3><span>{col.total}</span></header>
+        <div className="max-h-[62vh] min-h-16 space-y-2 overflow-y-auto overscroll-contain p-3">
+          {col.cartoes.map(c => {
+            const editar = podeMover && !c.encerrado && !c.arquivado && !gravando && !atualizando;
+            const href = c.tipo === "oportunidade" ? `/admin/leads/ficha/${c.id}` : c.tipo === "qualificacao" ? `/admin/crm/item/${c.id}` : `/admin/leads/importados/${c.id}`;
+            return <article key={c.tipo+c.id} draggable={editar} onDragStart={() => setArrastando(c)} onDragEnd={() => { setSobre(null); setArrastando(null); }}
+              className="rounded-md border bg-white p-3 shadow-sm">
+              <Link href={href} draggable={false} className="block"><strong className="text-sm">{c.nome}</strong>
+                <div className="text-xs text-muted-foreground">{ORIGENS_LEAD[c.origem] ?? c.origem}</div>
+                <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
+                  {c.tem_telefone && <Phone size={12} aria-label="Possui telefone" />}{c.tem_email && <Mail size={12} aria-label="Possui e-mail" />}
+                  {c.imovel && <span className="inline-flex items-center gap-1"><Building2 size={12} />{c.imovel}</span>}{formatDateBR(c.em)}
+                </div></Link>
+              {podeMover && !c.arquivado && !c.encerrado && <select aria-label={`Mover ${c.nome} para`} value={c.coluna} disabled={!editar}
+                onChange={e => void mover(c, e.target.value as LeadStage)} className="mt-2 w-full rounded border bg-white px-1 text-xs">
+                {c.coluna === "sem_etapa" && <option value="sem_etapa">Sem etapa correspondente</option>}
+                {LEAD_STAGES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}
+            </article>;
+          })}
+          {(col.anterior || col.proxima) && <nav aria-label={`Paginação · ${col.label}`} className="flex justify-between gap-2 text-sm text-verde underline">
+            {col.anterior && <Link scroll={false} href={col.anterior}>Anteriores</Link>}{col.proxima && <Link scroll={false} href={col.proxima}>Próximos</Link>}
+          </nav>}
+        </div></section>)}
     </div>
-  );
+  </div>;
 }

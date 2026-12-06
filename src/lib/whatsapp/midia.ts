@@ -20,13 +20,15 @@ const nomeSeguro = (nome: string) => nome.replace(/[^\w.\- ]+/g, "_").slice(0, 1
 export type MidiaGuardada = { dados: Buffer; mimetype: string; nome: string };
 
 /** Em falha temporária, repete a etapa pendente e reaproveita o arquivo já recebido. */
-export async function guardarMidiaRecebida(mensagemId: string, waId: string, canal?: string): Promise<MidiaGuardada | null> {
+export async function guardarMidiaRecebida(mensagemId: string, waId: string, canal?: string, numeroDispositivo?: string): Promise<MidiaGuardada | null> {
   let arquivo: MidiaGuardada | null = null;
   let emPartes = false;
   for (let tentativa = 0; tentativa < 2; tentativa++) {
     try {
       if (!arquivo) {
-        const f = await evolutionMidiaRecebida(waId, canal);
+        const f = waId.startsWith("waL:")
+          ? await (await import("@/lib/whatsapp/linhas")).midiaDaLinha(mensagemId)
+          : await evolutionMidiaRecebida(waId, canal, numeroDispositivo);
         if (!f.dados.length) throw new Error("Arquivo vazio na Evolution.");
         const nome = nomeSeguro(f.nome || `arquivo-${mensagemId.slice(0, 8)}${extensao(f.mimetype)}`);
         arquivo = { dados: f.dados, mimetype: f.mimetype, nome };

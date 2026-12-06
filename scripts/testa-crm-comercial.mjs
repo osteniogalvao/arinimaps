@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
+import ts from "typescript";
+import { compileFunction } from "node:vm";
+import * as jsx from "react/jsx-runtime";
 
 const endereco = process.env.ARINI_TESTE_CARTEIRA_DB;
 const local = endereco && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(endereco).hostname);
@@ -158,6 +161,47 @@ test("rodízio, carteira e lead manual do CRM comercial", { skip: !local }, asyn
     assert.ok(novaOp.oportunidade);
     assert.deepEqual((await uma("select dados from crm_itens where id=$1", [nativo])).dados, perfil);
     assert.equal((await uma("select count(*)::int n from crm_antigo_registros")).n, arquivosAntes);
+    await q(`alter table profiles add column equipe_acesso text default 'operador';
+      alter table opportunities add column updated_at timestamptz default now();
+      create view oportunidades_oficiais as select * from opportunities`);
+    await q(await readFile(new URL("../supabase/migrations/0221_quadro_carteira_imobiliaria.sql",import.meta.url),"utf8"));
+    const quadro = async (tipo,id) => (await q("select * from crm_quadro_leads where tipo=$1 and id=$2",[tipo,id])).rows;
+    const mover = async (id,de,para,ator=dir,tipo="importado") => q("select fn_quadro_mover_qualificacao($1,$2,$3,$4,$5)",[tipo,id,ator,de,para]);
+    assert.equal((await quadro("importado",ficha)).length,0);
+    assert.equal((await quadro("importado",outraFicha)).length,0);
+    assert.equal((await quadro("oportunidade",convertido.oportunidade)).length,1, "Uma negociação aparece uma vez mesmo com dois registros convertidos para ela");
+    const [arquivado,encerrado,operacional]=Array.from({length:3},randomUUID);
+    await arquivar(arquivado,{...dados,descartado:true});
+    await arquivar(encerrado,{...dados,stage:"fechado"});
+    await arquivar(operacional,dados);
+    assert.equal((await quadro("importado",arquivado))[0].arquivado,true);
+    assert.equal((await quadro("importado",encerrado))[0].encerrado,true);
+    await assert.rejects(mover(arquivado,"visitou","novo"),/arquivada/);
+    await assert.rejects(mover(encerrado,"fechado","novo"),/encerrado/);
+    await assert.rejects(mover(operacional,"visitou","novo",randomUUID()),{code:"42501"});
+    await q("update profiles set equipe_acesso='leitura' where user_id=$1",[bia]);
+    await assert.rejects(mover(operacional,"visitou","proposta",bia),{code:"42501"});
+    await q("update profiles set equipe_acesso='operador',setores='{juridico}' where user_id=$1",[bia]);
+    await assert.rejects(mover(operacional,"visitou","proposta",bia),{code:"42501"});
+    const antesItens=await uma("select (select count(*) from crm_itens) fichas,(select count(*) from opportunities) negocios,(select count(*) from opportunity_atribuicoes) rodizio");
+    await q(`insert into crm_antigo_registros(tabela,id_antigo,dados,criado_em_antigo)
+      select 'leads',gen_random_uuid(),'{"nome":"Sintético","stage":"novo","origem":"evento-qa"}','2025-01-01Z' from generate_series(1,695)`);
+    assert.equal(Number((await uma("select quantidade from fn_quadro_leads_contagens(false) where coluna='novo' and origem='evento-qa'")).quantidade),695);
+    const ids=new Set();for(let off=0;off<695;off+=15){for(const row of (await q("select id from crm_quadro_leads where origem='evento-qa' order by em desc nulls last,tipo,id limit 15 offset $1",[off])).rows)ids.add(row.id);}
+    assert.equal(ids.size,695);
+    const corridas=await Promise.allSettled([mover(operacional,"visitou","agendado",ana),mover(operacional,"visitou","proposta",ana)]);
+    assert.equal(corridas.filter(c=>c.status==="fulfilled").length,1);
+    const [cartao]=await quadro("importado",operacional);assert.ok(["agendado","proposta"].includes(cartao.coluna));
+    const depois=await uma("select (select count(*) from crm_itens) fichas,(select count(*) from opportunities) negocios,(select count(*) from opportunity_atribuicoes) rodizio");
+    assert.equal(Number(depois.fichas),Number(antesItens.fichas)+1);
+    assert.equal(depois.negocios,antesItens.negocios);assert.equal(depois.rodizio,antesItens.rodizio);
+    const asumido=await trabalhar(operacional);assert.equal((await quadro("qualificacao",asumido.item)).length,0);
+    assert.equal((await uma("select dados->>'stage' etapa from crm_antigo_registros where id_antigo=$1",[operacional])).etapa,"visitou");
+    assert.equal((await q("select from crm_item_eventos where item_id=$1 and autor=$2 and tipo='etapa'",[asumido.item,ana])).rowCount,1);
+    await q("update crm_campos set exigido_desde=(select id from crm_etapas where coluna_imobiliaria='negociacao') where pipeline_id='8da1f2c6-89d3-4fa7-842d-52659b77eb48' and chave='rural'");
+    await assert.rejects(mover(operacional,cartao.coluna,"negociacao"),/obrigatórios/);
+    assert.equal((await quadro("importado",operacional))[0].coluna,cartao.coluna);
+    assert.equal((await uma("select has_table_privilege('authenticated','crm_quadro_leads','SELECT') or has_function_privilege('authenticated','fn_quadro_mover_qualificacao(text,uuid,uuid,text,text)','EXECUTE') liberado")).liberado,false);
     const permissoesCaixa = await readFile(new URL("../supabase/migrations/0198_administradores_atendimento.sql", import.meta.url), "utf8");
     await q(permissoesCaixa);
     await q(permissoesCaixa);
@@ -169,4 +213,61 @@ test("rodízio, carteira e lead manual do CRM comercial", { skip: !local }, asyn
     await admin.query("drop database " + nome + " with (force)");
     await admin.end();
   }
+});
+
+
+test("quadro autorizado pagina cada coluna e usa o ator da sessão na mudança de etapa", async () => {
+  const carregar = async (arquivo, deps) => {
+    const fonte = await readFile(new URL("../src/" + arquivo, import.meta.url), "utf8");
+    const js = ts.transpileModule(fonte, {compilerOptions:{module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022, jsx:ts.JsxEmit.ReactJSX}}).outputText;
+    const exports = {};
+    compileFunction(js, ["require","exports"])(id => { assert.ok(Object.hasOwn(deps,id),id); return deps[id]; }, exports);
+    return exports;
+  };
+  const tipos = await carregar("lib/crm2/tipos.ts",{});
+  const consultas = [];
+  const db = {
+    rpc:async (nome, args) => {
+      assert.equal(nome,"fn_quadro_leads_contagens");
+      assert.equal(args.p_arquivado,false);
+      return {data:[{coluna:"novo",origem:"site",quantidade:667},{coluna:"atendimento",origem:"site",quantidade:27}]};
+    },
+    from(t) {
+      assert.equal(t,"crm_quadro_leads");
+      const filtros={},ordens=[];
+      const c={select:()=>c,eq:(k,v)=>{filtros[k]=v;return c;},order:k=>{ordens.push(k);return c;},
+        range:(de,ate)=>{consultas.push({filtros,ordens,de,ate});return {data:[]};}};
+      return c;
+    },
+  };
+  const deps = {"react/jsx-runtime":jsx, "next/link":{default:"a"}, "lucide-react":{Plus:"i",List:"i"},
+    "@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/crm2/sessao":{exigirCrm2:async s=>{assert.deepEqual(s,["comercial","administrativo","recepcao"]);return {somenteLeitura:true};}},
+    "@/components/crm2/ui/button":{Button:"button"},"@/components/crm2/ui/card":{Card:"section",CardContent:"div",CardHeader:"header",CardTitle:"h2"},
+    "@/lib/crm2/tipos":tipos,"@/components/crm2/LeadsKanban":{LeadsKanban:"quadro"}};
+  const pagina=await carregar("app/admin/leads/quadro/page.tsx",deps);
+  const arvore=await pagina.default({searchParams:Promise.resolve({origem:"site",p_novo:"99999",p_atendimento:"2"})});
+  function buscar(no) {
+    if (!no || typeof no!=="object") return;
+    if (no.type==="quadro") return no.props;
+    for(const filho of [no.props?.children].flat(Infinity)) {const alvo=buscar(filho);if(alvo)return alvo;}
+  }
+  const quadro=buscar(arvore);
+  assert.equal(quadro.podeMover,false);
+  const novo=quadro.colunas.find(c=>c.key==="novo");
+  assert.equal(novo.total,667);assert.equal(novo.proxima,undefined);assert.match(novo.anterior,/p_novo=44/);assert.match(novo.anterior,/p_atendimento=2/);
+  assert.ok(consultas.some(c=>c.de===660&&c.ate===674));assert.ok(consultas.some(c=>c.de===15&&c.ate===29));
+  assert.ok(consultas.every(c=>c.filtros.origem==="site"&&c.filtros.arquivado===false&&c.ordens.join(",")==="em,tipo,id"));
+  const ator={userId:randomUUID(),somenteLeitura:true};
+  let setor=false,chamadas=0,retorno=null;
+  const handler=await carregar("app/api/admin/crm-comercial/quadro/route.ts",{
+    "next/server":{NextResponse:Response},"@/lib/crm2/tipos":tipos,"@/lib/authz":{ator:async()=>ator,temSetor:()=>setor},
+    "@/lib/supabase/admin":{supabaseAdmin:()=>({rpc:async(nome,args)=>{chamadas++;assert.equal(nome,"fn_quadro_mover_qualificacao");assert.equal(args.p_autor,ator.userId);return {error:retorno};}})},
+  });
+  const req=d=>new Request("https://quadro.example.invalid",{method:"PATCH",body:JSON.stringify(d)});
+  const operacao={id:randomUUID(),tipo:"importado",de:"novo",para:"atendimento",p_autor:randomUUID()};
+  assert.equal((await handler.PATCH(req(operacao))).status,403);ator.somenteLeitura=false;
+  assert.equal((await handler.PATCH(req(operacao))).status,403);setor=true;
+  assert.equal((await handler.PATCH(req({...operacao,tipo:"oportunidade"}))).status,400);assert.equal(chamadas,0);
+  assert.equal((await handler.PATCH(req(operacao))).status,200);
+  retorno={code:"P0001",message:"A etapa mudou."};assert.equal((await handler.PATCH(req(operacao))).status,409);
 });

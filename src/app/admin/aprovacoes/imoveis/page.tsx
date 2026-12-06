@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { AlertTriangle, Eye } from "lucide-react";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirCrm2, isDiretoria } from "@/lib/crm2/sessao";
@@ -17,21 +19,37 @@ const DIA = 86_400_000;
  * Marketing (Diretoria aprova), alterações de imóvel já aprovado e imóveis que
  * chegaram da Arini Negócios. Tudo nas mesmas regras da versão 1.
  */
-export default async function AprovacoesCrm2() {
+async function assumir(form: FormData) {
+  "use server";
+  const perfil = await exigirCrm2(["diretoria", "operacoes", "administrativo"]);
+  const pagina = "/admin/aprovacoes/imoveis";
+  const id = String(form.get("imovel") ?? "");
+  if (perfil.somenteLeitura || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) redirect(pagina);
+  const { error } = await supabaseAdmin().rpc("fn_crm_assumir_captacao_institucional", { p_imovel: id, p_ator: perfil.id });
+  if (error) redirect(pagina + "?resultado=" + (error.code === "P0002" ? "alterada" : "falha"));
+  revalidatePath(pagina);
+  revalidatePath("/admin/aprovacoes");
+  redirect(pagina + "?resultado=assumida");
+}
+
+export default async function AprovacoesCrm2({ searchParams }: { searchParams: Promise<{ resultado?: string }> }) {
+  const { resultado } = await searchParams;
   const profile = await exigirCrm2(["diretoria", "operacoes", "administrativo"]);
   const ops = !profile.somenteLeitura && (profile.setores.includes("operacoes") || profile.setores.includes("administrativo"));
   const podePublicar = !profile.somenteLeitura && profile.setores.includes("operacoes");
   const dir = !profile.somenteLeitura && isDiretoria(profile);
   const admin = supabaseAdmin();
-  const [{ data: captacao }, { data: marketing }, { data: revisoes }] = await Promise.all([
+  const [{ data: captacao }, { data: marketing }, { data: revisoes }, institucionais] = await Promise.all([
     admin.from("properties").select("id, codigo, titulo, status, updated_at, caracteristicas").eq("demonstracao", false)
       .in("status", ["pendente", "em_analise"]).order("updated_at", { ascending: true }).limit(200),
     admin.from("properties").select("id, codigo, titulo, updated_at, marketing_enviado_em").eq("marketing_status", "aguardando_aprovacao").order("updated_at").limit(200),
     admin.from("property_revisions").select("id, property_id, dados, created_at, property:properties(codigo, titulo)").eq("status", "pendente").order("created_at").limit(200),
+    admin.from("crm_captacoes_para_assumir").select("id,codigo,titulo,status_origem,criado_em_antigo").order("criado_em_antigo"),
   ]);
+  if (institucionais.error) throw Error("Falha ao carregar as captações institucionais.");
   const agora = Date.now();
   const atraso = (desde: string) => Math.floor((agora - new Date(desde).getTime()) / DIA);
-  const vazio = !(captacao ?? []).length && !(marketing ?? []).length && !(revisoes ?? []).length;
+  const vazio = !(captacao ?? []).length && !(marketing ?? []).length && !(revisoes ?? []).length && !institucionais.data.length;
 
   return (
     <div className="crm2 space-y-6">
@@ -39,6 +57,16 @@ export default async function AprovacoesCrm2() {
         <h1 className="font-display text-3xl text-arini">Aprovações</h1>
         <p className="text-muted-foreground mt-1">Inbox central de imóveis aguardando aprovação (captação, marketing e alterações).</p>
       </div>
+      {resultado && <p role="status">{resultado === "assumida" ? "Captação encaminhada para análise." : resultado === "alterada" ? "Outro responsável já assumiu a captação ou sua situação mudou." : "Falha ao encaminhar a captação."}</p>}
+      {!!institucionais.data.length && <section className="space-y-3">
+        <h2 className="text-xl font-semibold">Captações da imobiliária aguardando responsável</h2>
+        {institucionais.data.map(p => <Card key={p.id}><CardContent className="p-5 flex flex-wrap items-center justify-between gap-3">
+          <div><Link className="font-semibold text-arini hover:underline" href={`/admin/captacao/${p.id}`}>{p.codigo} — {p.titulo}</Link>
+            <p className="text-sm text-muted-foreground">{p.status_origem === "aguardando_aprovacao_captacao" ? "Aguardava aprovação de captação na imobiliária." : "Ficha histórica para conferência documental na Arini Brasil."}</p></div>
+          {!profile.somenteLeitura && <form action={assumir}><input type="hidden" name="imovel" value={p.id} />
+            <Button size="sm" variant="outline" type="submit">Assumir responsabilidade e enviar para análise</Button></form>}
+        </CardContent></Card>)}
+      </section>}
       {vazio && <Card><CardContent className="py-16 text-center text-muted-foreground">Nada pendente. 🎉</CardContent></Card>}
 
       {(captacao ?? []).map((p) => {

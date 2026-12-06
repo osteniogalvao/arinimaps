@@ -60,7 +60,7 @@ const DATA_CURSOR = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|
 const UUID_CURSOR = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 async function mensagensDaConversa(conversa: string, cursor: string | null) {
-  let consulta = supabaseAdmin().from("whatsapp_mensagens").select("id, wa_id, direcao, tipo, texto, status, erro, enviado_por, created_at, editada_em")
+  let consulta = supabaseAdmin().from("atendimento_historico_mensagens").select("id, wa_id, direcao, tipo, texto, status, erro, enviado_por, created_at, editada_em, origem_dispositivo")
     .eq("conversa_id", conversa).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(PAGINA + 1);
   if (cursor !== null) {
     const [fila, data, id, ...extras] = cursor.split("|");
@@ -100,7 +100,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
       c.perfil_user_id ? admin.from("profiles").select("user_id, nome, role").eq("user_id", c.perfil_user_id).maybeSingle() : Promise.resolve({ data: null }),
     ]);
     // 0185: notas do contato, bloqueio e assinatura de quem está atendendo (antes da migration voltam vazios)
-    const [notasContato, bloqueio, meuAtendente, catalogo] = await Promise.all([
+    const [apps, notasContato, bloqueio, meuAtendente, catalogo] = await Promise.all([
+      admin.from("atendimento_apps_painel").select("id,nome").eq("ativo",true).order("nome"),
       admin.from("atendimento_contato_notas").select("id, texto, autor, created_at").eq("telefone", c.telefone).order("created_at", { ascending: false }).limit(30),
       admin.from("atendimento_bloqueados").select("motivo, created_at").eq("telefone", c.telefone).maybeSingle(),
       admin.from("atendimento_atendentes").select("disponibilidade, assinatura, assinar").eq("user_id", a!.userId).maybeSingle(),
@@ -115,15 +116,15 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
     } : null;
     const pessoas = (equipe.data ?? []).map((p) => ({ user_id: p.user_id as string, nome: (p.nome as string) || "Sem nome", setores: setoresDe(p.role as string, p.setores as string[] | null) }));
     return NextResponse.json({
-      conversa: c, papel, eu: a!.userId, configurado: /^(email|sms|api):/.test(c.telefone)
+      conversa: c, papel, eu: a!.userId, configurado: c.telefone.startsWith("wa:") ? !!await (await import("@/lib/whatsapp/linhas")).obterLinha(c.telefone.split(":")[1]) : /^(email|sms|api):/.test(c.telefone)
         ? await (await import("@/lib/atendimento-canais-externos")).canalExternoDisponivel(c.telefone)
         : contatoSocial(c.telefone) ? mensagensSociaisConfiguradas() : whatsappConfigurado(),
-      ...msgs, eventos: (evs.data ?? []).reverse(),
+      apps:apps.data??[], ...msgs, eventos: (evs.data ?? []).reverse(),
       equipe: pessoas,
       respostas: (respostas.data ?? []).filter((r) => !r.setor || r.setor === c.setor),
       oportunidade: opp.data, crm_item: item.data, perfil: contato, pipelines,
       setores: SETORES_ATENDIMENTO.map((s) => ({ id: s, nome: nomeSetor(s) })),
-      pode: { modelos_meta: !a?.somenteLeitura && !contatoSocial(c.telefone) && provedorWhatsapp()==="meta" && /^\d{1,32}$/.test(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID??""), editar: !a?.somenteLeitura, editar_whatsapp: !a?.somenteLeitura && !contatoSocial(c.telefone) && provedorWhatsapp()==="evolution", triar: podeTriar(papel), lead: temSetor(a, "comercial", "recepcao", "administrativo") },
+      pode: { modelos_meta: !a?.somenteLeitura && !c.telefone.startsWith("wa:") && !contatoSocial(c.telefone) && provedorWhatsapp()==="meta" && /^\d{1,32}$/.test(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID??""), editar: !a?.somenteLeitura, editar_whatsapp: !a?.somenteLeitura && !c.telefone.startsWith("wa:") && !contatoSocial(c.telefone) && provedorWhatsapp()==="evolution", triar: podeTriar(papel), lead: temSetor(a, "comercial", "recepcao", "administrativo") },
       contato: { notas: notasContato.data ?? [], bloqueado: bloqueio.data ?? null, recursos0185: !notasContato.error },
       atendente: meuAtendente.data ?? null, ia: iaConfigurada(), etiquetas_catalogo: catalogo.data ?? [],
     }, CABECALHOS_PRIVADOS);
@@ -245,15 +246,17 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
       case "nota": {
         const texto = String(b.texto ?? "").trim();
         if (!texto || texto.length > 2000) throw new Erro("Escreva a nota (até 2.000 caracteres).");
-        await eventoAtendimento({ conversa_id: c.id, acao: "nota", autor: eu, texto });
-        // @Nome na nota avisa a pessoa citada (mencionar colega, como no atendimento antigo)
+        let mencionados: string[] = [];
         if (texto.includes("@")) {
-          const { data: equipe } = await admin.from("profiles").select("user_id, nome").in("role", ["admin_central", "analista_arini"]).eq("ativo", true);
-          const baixo = texto.toLowerCase();
-          const citados = (equipe ?? []).filter((p) => p.user_id !== eu && p.nome && baixo.includes("@" + String(p.nome).toLowerCase()));
-          await Promise.all(citados.slice(0, 10).map((p) => notificar(p.user_id as string, "atencao", `Você foi citado no atendimento ${c.codigo}`,
-            texto.slice(0, 200), `/admin/atendimento?conversa=${c.id}`)));
+          const equipe = await admin.from("profiles").select("user_id, nome").in("role", ["admin_central", "analista_arini"]).eq("ativo", true);
+          if (equipe.error) throw new Erro("Não foi possível conferir as menções.",503);
+          const baixo = texto.toLocaleLowerCase("pt-BR");
+          const citados = (equipe.data ?? []).filter(p => p.user_id !== eu && p.nome && baixo.includes("@"+p.nome.toLocaleLowerCase("pt-BR")));
+          mencionados = citados.slice(0,10).map(p=>p.user_id);
         }
+        await eventoAtendimento({ conversa_id:c.id, acao:"nota", autor:eu, texto, mencionados });
+        await Promise.all(mencionados.map(id => notificar(id,"atencao",`Você foi citado no atendimento ${c.codigo}`,
+          texto.slice(0,200),`/admin/atendimento?conversa=${c.id}`)));
         break;
       }
       case "etiquetas": {
@@ -272,7 +275,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         if (!codigo) throw new Erro("Informe o código do imóvel de interesse.");
         const rodizio = b.rodizio !== false;
         const { data, error } = await admin.rpc("fn_crm_lead_manual", {
-          p_autor: eu, p_codigo_imovel: codigo, p_nome: c.nome || "Cliente do WhatsApp", p_telefone: "+" + c.telefone, p_email: null,
+          p_autor: eu, p_codigo_imovel: codigo, p_nome: c.nome || "Cliente do WhatsApp", p_telefone: "+" + (c.telefone.startsWith("wa:") ? c.telefone.split(":")[2] : c.telefone), p_email: null,
           p_mensagem: c.ultimo_texto, p_origem: "whatsapp", p_temperatura: null, p_etiquetas: c.etiquetas,
           p_responsavel: rodizio ? null : eu, p_rodizio: rodizio,
         });
@@ -315,6 +318,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         break;
       }
       case "apagar": {
+        if (c.telefone.startsWith("wa:")) throw new Erro("A exclusão no provedor não está habilitada nesta linha.", 409);
         // "Apagar mensagem" do atendimento do CRM da Arini Negócios (auditoria 01/12/2026)
         const mid = String(b.mensagem_id ?? "");
         if (!UUID.test(mid)) throw new Erro("Mensagem inválida.");

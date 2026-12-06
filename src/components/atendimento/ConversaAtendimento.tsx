@@ -1,4 +1,5 @@
 "use client";
+import AppsDaConversa from "./AppsDaConversa";
 
 import Link from "next/link";
 import Image from "next/image";
@@ -11,9 +12,10 @@ import type { Macro } from "@/lib/atendimento-macros";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
 import { canalDoContatoRotulo, contatoRotulo, nomeSetor, PERFIL_LABEL, STATUS_LABEL } from "@/lib/atendimento-rotulos";
 import { compararRegistros, unirMensagens } from "@/lib/atendimento-historico";
+import { prepararDuracaoDoAudio } from "@/lib/atendimento-audio-player";
 import OrganizarConversa from "./OrganizarConversa";
 
-type Msg = { tem_id_provedor?: boolean; editada_em?: string|null; id: string; direcao: "entrada" | "saida"; tipo: string; texto: string | null; status: string | null; erro: string | null; enviado_por: string | null; created_at: string };
+type Msg = { origem_dispositivo?: boolean; tem_id_provedor?: boolean; editada_em?: string|null; id: string; direcao: "entrada" | "saida"; tipo: string; texto: string | null; status: string | null; erro: string | null; enviado_por: string | null; created_at: string };
 type Ev = { editada_em?:string|null; id: string; acao: string; de_setor: string | null; para_setor: string | null; de_user: string | null; para_user: string | null; texto: string | null; autor: string | null; created_at: string };
 type Pessoa = { user_id: string; nome: string; setores: string[] };
 type PaginaMensagens = { mensagens: Msg[]; cursor_anterior: string | null };
@@ -37,6 +39,7 @@ type Dados = PaginaMensagens & {
   // 0185 (o que o atendimento da Arini Negócios tinha)
   contato?: { notas: { id: string; texto: string; autor: string | null; created_at: string }[]; bloqueado: { motivo: string | null; created_at: string } | null; recursos0185: boolean };
   atendente?: { disponibilidade: string; assinatura: string | null; assinar: boolean } | null;
+  apps?:{id:string;nome:string}[];
   ia?: boolean;
   etiquetas_catalogo?: { nome: string; cor: string }[];
 };
@@ -318,7 +321,7 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
                   <span className={"rounded-full px-2 py-0.5 text-[11px] font-semibold " + (c.status === "resolvida" ? "bg-superficie-2 text-texto-2" : c.status === "pendente" ? "bg-ouro/15 text-ouro" : "bg-verde/15 text-verde")}>{STATUS_LABEL[c.status] ?? c.status}</span>
                 </p>
             <p className="text-xs text-texto-2">
-              {canalDoContatoRotulo(c.telefone)}{canalDoContatoRotulo(c.telefone) === "WhatsApp" ? " · " + c.telefone : ""} · {c.codigo}
+              {canalDoContatoRotulo(c.telefone)}{canalDoContatoRotulo(c.telefone) === "WhatsApp" ? " · " + contatoRotulo(c.telefone) : ""} · {c.codigo}
               {c.perfil_tipo && ` · ${PERFIL_LABEL[c.perfil_tipo] ?? c.perfil_tipo}`}
               {d.perfil && ` (${d.perfil.nome}${d.perfil.email ? ", " + d.perfil.email : ""})`}
             </p>
@@ -547,20 +550,20 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
           {erroAnteriores && <p role="alert" className="mt-1 text-xs text-critico">{erroAnteriores}</p>}
         </div>}
         {linha.map((i) => i.t === "m" ? (
-          <div data-registro key={"m" + i.v.id} className={"max-w-[80%] rounded-xl px-3 py-2 text-sm " + (i.v.direcao === "saida" ? "ml-auto rounded-br-sm bg-verde text-white" : "mr-auto rounded-bl-sm border border-linha bg-superficie text-texto")}>
+          <div data-registro key={"m" + i.v.id} className={"max-w-[80%] rounded-xl px-3 py-2 text-sm " + (i.v.direcao === "saida" ? "bolha-saida ml-auto rounded-br-sm bg-verde text-white" : "mr-auto rounded-bl-sm border border-linha bg-superficie text-texto")}>
             {i.v.status === "apagada" ? <p className="italic opacity-80">Mensagem apagada</p> : <>
               <MidiaRecebida m={i.v} />
               {i.v.texto && !(MIDIA.includes(i.v.tipo) && i.v.texto === `[${i.v.tipo}]`) && <p className="whitespace-pre-wrap">{i.v.texto}</p>}
             </>}
-            <p className={"mt-0.5 text-[11px] " + (i.v.direcao === "saida" ? "text-right text-white/75" : "text-texto-2")}>
+            <p className={"mt-0.5 text-[11px] " + (i.v.direcao === "saida" ? "detalhe-envio text-right text-white/75" : "text-texto-2")}>
               {hora(i.v.created_at)}
-              {i.v.direcao === "saida" && ` · ${i.v.enviado_por ? nomeDe.get(i.v.enviado_por) ?? "equipe" : "robô"}`}
+              {i.v.direcao === "saida" && ` · ${i.v.origem_dispositivo ? "dispositivo" : i.v.enviado_por ? nomeDe.get(i.v.enviado_por) ?? "equipe" : "robô"}`}
               {i.v.direcao === "saida" && i.v.status && ` · ${i.v.status === "read" ? "lida" : i.v.status === "delivered" ? "entregue" : i.v.status === "failed" ? "falhou" : "enviada"}`}
               {i.v.editada_em && " · editada"}
-              {d.pode.editar_whatsapp && i.v.tem_id_provedor && permiteEditarSaida(i.v,d.eu,d.papel==="administrador",Date.now()) &&
+              {d.pode.editar_whatsapp && !i.v.origem_dispositivo && i.v.tem_id_provedor && permiteEditarSaida(i.v,d.eu,d.papel==="administrador",Date.now()) &&
                 <button type="button" className="ml-2 underline" disabled={ocupado} onClick={()=>void editarRegistro("mensagem",i.v.id,i.v.texto??"")}>Editar mensagem</button>}
               {i.v.erro && <span className="font-semibold text-ouro"> · {i.v.erro}</span>}
-              {i.v.direcao === "saida" && i.v.status !== "apagada" && (i.v.enviado_por === d.eu || d.pode.triar)
+              {i.v.direcao === "saida" && !i.v.origem_dispositivo && i.v.status !== "apagada" && (i.v.enviado_por === d.eu || d.pode.triar)
                 && Date.now() - new Date(i.v.created_at).getTime() < 48 * 3600_000 && (
                 <button type="button" disabled={ocupado} title="Apagar para todos" aria-label="Apagar mensagem"
                   onClick={() => { if (confirm("Apagar esta mensagem para o cliente também?")) void agir({ acao: "apagar", mensagem_id: i.v.id }); }}
@@ -656,7 +659,7 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
         <section className="space-y-1">
           <h3 className="text-[11px] font-bold uppercase tracking-wide text-texto-2">Contato</h3>
           <p className="font-semibold text-texto">{c.nome || contatoRotulo(c.telefone)}</p>
-          <p className="text-xs text-texto-2">{canalDoContatoRotulo(c.telefone)}{canalDoContatoRotulo(c.telefone) === "WhatsApp" ? " · " + c.telefone : ""}</p>
+          <p className="text-xs text-texto-2">{canalDoContatoRotulo(c.telefone)}{canalDoContatoRotulo(c.telefone) === "WhatsApp" ? " · " + contatoRotulo(c.telefone) : ""}</p>
           {c.perfil_tipo && <p className="text-xs text-texto-2">{PERFIL_LABEL[c.perfil_tipo] ?? c.perfil_tipo}{d.perfil ? ` · ${d.perfil.nome}${d.perfil.email ? " · " + d.perfil.email : ""}` : ""}</p>}
           <p className="text-xs text-texto-2">Desde {hora(c.created_at)}</p>
           {d.contato?.bloqueado && <p className="rounded-md bg-critico/10 px-2 py-1 text-xs font-semibold text-critico">Bloqueado{d.contato.bloqueado.motivo ? `: ${d.contato.bloqueado.motivo}` : ""}</p>}
@@ -681,6 +684,7 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
           ))}
           {!anexos.length && <p className="text-xs text-texto-2">Nenhum arquivo.</p>}
         </section>
+        <AppsDaConversa key={c.id} conversa={c.id} apps={d.apps??[]}/>
         {r0185 ? (
           <section className="space-y-2">
             <h3 className="text-[11px] font-bold uppercase tracking-wide text-texto-2">Notas do contato</h3>
@@ -718,6 +722,14 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
 
 /** Foto, áudio, vídeo ou documento do cliente (áudio do Carlos, 01/12/2026: "o WhatsApp não está aparecendo as fotos"). */
 const MIDIA = ["image", "audio", "video", "document", "sticker"];
+function AudioDaConversa({ url, falha }: { url: string; falha: () => void }) {
+  const player = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    if (player.current) return prepararDuracaoDoAudio(player.current);
+  }, [url]);
+  return <audio ref={player} controls preload="none" src={url} onError={falha} className="mb-1 w-64 max-w-full" />;
+}
+
 function MidiaRecebida({ m }: { m: Msg }) {
   const [falhou, setFalhou] = useState(false);
   if (!MIDIA.includes(m.tipo)) return null;
@@ -732,7 +744,7 @@ function MidiaRecebida({ m }: { m: Msg }) {
       </a>
     );
   }
-  if (m.tipo === "audio") return <audio controls preload="none" src={url} onError={() => setFalhou(true)} className="mb-1 w-64 max-w-full" />;
+  if (m.tipo === "audio") return <AudioDaConversa url={url} falha={() => setFalhou(true)} />;
   if (m.tipo === "video") return <video controls preload="metadata" src={url} onError={() => setFalhou(true)} className="mb-1 max-h-72 max-w-full rounded-lg" />;
   return <a href={url} target="_blank" rel="noreferrer" className="mb-1 block text-sm font-semibold text-verde underline">Abrir documento enviado</a>;
 }

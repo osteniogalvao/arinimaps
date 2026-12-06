@@ -23,7 +23,7 @@ export default async function TagsEPixels() {
   return (
     <div className="max-w-5xl">
       <CabecalhoPagina eyebrow="Marketing" titulo="Tags e pixels"
-        subtitulo="Cole aqui os códigos do Google Tag Manager, Google Analytics, Meta Pixel, TikTok, Hotjar e outras ferramentas, e escolha em quais páginas do site cada um carrega." />
+        subtitulo="Configure os pixels da vitrine pública e escolha em quais páginas cada medição carrega." />
       {error
         ? <Vazio icone={CodeXml} titulo="Falta atualizar o banco" texto="Esta tela precisa da migration 0172 (tabela marketing_tags)." />
         : <Editor tags={(data ?? []) as TagMarketing[]} />}

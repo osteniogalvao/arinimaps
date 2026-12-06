@@ -22,13 +22,13 @@ export default async function Notificacoes({ searchParams }: PageProps<"/admin/n
   const sp = await searchParams;
   const soNovas = sp.novas === "1";
   const admin = supabaseAdmin();
-  let q = admin.from("notificacoes").select("id, nivel, titulo, texto, link, lida_em, created_at")
+  let q = admin.from("atendimento_notificacoes_visiveis").select("id, nivel, titulo, texto, link, lida_em, created_at")
     .eq("user_id", user.id).order("created_at", { ascending: false }).limit(200);
   if (soNovas) q = q.is("lida_em", null);
   const [{ data }, { count: naoLidas }, { count: criticas }] = await Promise.all([
     q,
-    admin.from("notificacoes").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("lida_em", null),
-    admin.from("notificacoes").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("lida_em", null).eq("nivel", "critico"),
+    admin.from("atendimento_notificacoes_visiveis").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("lida_em", null),
+    admin.from("atendimento_notificacoes_visiveis").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("lida_em", null).eq("nivel", "critico"),
   ]);
   const itens = data ?? [];
 

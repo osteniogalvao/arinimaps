@@ -55,7 +55,10 @@ export default async function Aprovacoes() {
     <div className="space-y-8">
       <CabecalhoPagina eyebrow="Diretoria" titulo="Aprovações"
         subtitulo="Tudo o que espera decisão, por etapa, do mais antigo para o mais novo. Clique para abrir e decidir." />
-      <Link className="text-sm text-verde underline" href="/admin/historico-negocios?tipo=approvals">Consultar decisões do CRM anterior</Link>
+      <div className="flex flex-wrap gap-4 text-sm text-verde underline">
+        <Link href="/admin/aprovacoes/imoveis">Abrir fila de imóveis e assumir captações da imobiliária</Link>
+        <Link href="/admin/historico-negocios?tipo=approvals">Consultar decisões do CRM anterior</Link>
+      </div>
       <Resumo itens={[
         { rotulo: "Imóveis", valor: n(imoveis), tom: n(imoveis) ? "ouro" : "neutro", href: "#imoveis" },
         { rotulo: "Marketing", valor: n(marketing), tom: n(marketing) ? "ouro" : "neutro", href: "#marketing" },

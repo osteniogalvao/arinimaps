@@ -72,9 +72,9 @@ jobs:
           node --test scripts/testa-privacidade-espelho.mjs
           node --test scripts/testa-insumos-nota.mjs
           node --test scripts/testa-atestados.mjs
-          node --test scripts/testa-paridade-imobiliaria.mjs scripts/testa-widget-edicao-atendimento.mjs scripts/testa-midia-contato.mjs
+          node --test scripts/testa-paridade-imobiliaria.mjs scripts/testa-widget-edicao-atendimento.mjs scripts/testa-midia-contato.mjs scripts/testa-bots-webhooks.mjs scripts/testa-audio-historico-browser.mjs
           node --test --test-concurrency=1 scripts/testa-unificacao-crm.mjs scripts/testa-producao-marketing-sql.mjs scripts/testa-paridade-financeiro-sql.mjs scripts/testa-paridade-ponto-acesso.mjs scripts/testa-ponto-antigo-sql.mjs scripts/testa-catalogo-atendimento-sql.mjs
-          node --test --test-concurrency=1 scripts/testa-parametros-crm-antigo-sql.mjs scripts/testa-canais-externos.mjs scripts/testa-canais-externos-sql.mjs scripts/testa-organizacao-atendimento-sql.mjs scripts/testa-integracoes-externas-sql.mjs scripts/testa-tokens-api-caixa-sql.mjs scripts/testa-tokens-api-e-alertas.mjs
+          node --test --test-concurrency=1 scripts/testa-parametros-crm-antigo-sql.mjs scripts/testa-canais-externos.mjs scripts/testa-canais-externos-sql.mjs scripts/testa-organizacao-atendimento-sql.mjs scripts/testa-integracoes-externas-sql.mjs scripts/testa-tokens-api-caixa-sql.mjs scripts/testa-tokens-api-e-alertas.mjs scripts/testa-mencoes-caixa-sql.mjs scripts/testa-linhas-whatsapp.mjs scripts/testa-linhas-whatsapp-sql.mjs scripts/testa-ecos-evolution-sql.mjs
 
       - name: Testar assinaturas, cartão e emissão fiscal com dados sintéticos
         env:

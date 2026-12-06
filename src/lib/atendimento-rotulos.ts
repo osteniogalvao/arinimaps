@@ -21,5 +21,6 @@ export function canalDoContatoRotulo(telefone: string) {
 
 /** Como mostrar o contato quando não há nome: número com "+" ou o canal da rede. */
 export function contatoRotulo(telefone: string) {
+  if (telefone.startsWith("wa:")) return "+" + (telefone.split(":")[2] ?? "");
   return /^(ig|fb|site|tg|email|sms|api):/.test(telefone) ? `Contato do ${canalDoContatoRotulo(telefone)}` : "+" + telefone;
 }

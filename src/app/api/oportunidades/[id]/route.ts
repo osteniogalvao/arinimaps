@@ -34,6 +34,11 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/oportunida
   const { data: antes } = await admin.from("opportunities").select("etapa, property_id").eq("id", id).single();
   if (!antes) return NextResponse.json({ error: "Oportunidade não encontrada." }, { status: 404 });
 
+  if (body.acao === "etapa" && body.etapa_esperada_quadro !== undefined &&
+      (antes.etapa !== body.etapa_esperada_quadro || ["fechado", "perdido", "pos_venda"].includes(antes.etapa))) {
+    return NextResponse.json({ error: "A negociação mudou ou já está encerrada. Atualize o quadro." }, { status: 409 });
+  }
+
   // Central operacional (0065): o corretor assume o lead; o rodízio para de girar
   if (body.acao === "assumir") {
     if (!a!.ehArini) return NextResponse.json({ error: "Só a equipe assume leads." }, { status: 403 });

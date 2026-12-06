@@ -202,6 +202,7 @@ async function rodarCentral() {
   const exclusividades = await passoCentral("exclusividades", "select fn_vigencia_exclusividades() + fn_conferir_vigencia_documental() as total", "fn_");
   const divulgacao = await passoCentral("divulgação", "select divulgacao_rotinas() as total", "divulgacao_rotinas");
   // atendimento por setores (0156/0171): conversa sem resposta no prazo vira tarefa
+  await passoCentral("ecos do dispositivo", "select fn_reconciliar_ecos_evolution()", "fn_reconciliar_ecos_evolution");
   const atendimento = await passoCentral("atendimento", "select fn_atendimento_regras() as total", "fn_atendimento_regras");
   // aluguéis (0157): parcela do mês, atraso, repasse e contrato vencendo
   const alugueis = await passoCentral("aluguéis", "select fn_alugueis_rotina() as total", "fn_alugueis_rotina");

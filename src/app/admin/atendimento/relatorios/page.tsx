@@ -5,7 +5,7 @@ import { CheckCircle2, Clock, Inbox, MessageCircleWarning, Timer } from "lucide-
 import { temSetor } from "@/lib/authz";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina, Estatistica, Secao } from "@/components/ui/Pagina";
-import { atorAtendimento, canalDoContatoRotulo, falta0156, naAutomatica, nomeSetor, papelAtendimento } from "@/lib/atendimento";
+import { atorAtendimento, canalDoContatoRotulo, falta0156, filtroVisivel, naAutomatica, nomeSetor, papelAtendimento } from "@/lib/atendimento";
 import { prazoNoHorario, type HorarioSetor } from "@/lib/atendimento-horario";
 import { PERIODOS_RELATORIO, periodoRelatorio } from "@/lib/atendimento-periodo";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
@@ -45,7 +45,8 @@ export default async function RelatoriosAtendimento({ searchParams }: PageProps<
   const a = await atorAtendimento();
   if (!a) redirect("/entrar");
   if (!a.ehArini) redirect("/");
-  if ((await papelAtendimento(a)) === "atendente") redirect("/admin/atendimento");
+  const papel=await papelAtendimento(a), escopo=filtroVisivel(a,papel);
+  if (papel === "atendente") redirect("/admin/atendimento");
   const q = await searchParams;
   const periodo = periodoRelatorio(q);
   const desde = periodo.desde;
@@ -53,10 +54,11 @@ export default async function RelatoriosAtendimento({ searchParams }: PageProps<
   const admin = supabaseAdmin();
 
   const campos = "id, setor, responsavel, status, telefone, etiquetas, created_at, resolvida_em, ultima_entrada_em, ultima_saida_em, menu_enviado_em, menu_respondido_em, ari_ativa_em";
+  const consulta=()=>{const r=admin.from("atendimento_conversas").select(campos);return escopo?r.or(escopo):r;};
   const [novasR, abertasR, resolvidasR] = await Promise.all([
-    admin.from("atendimento_conversas").select(campos).gte("created_at", desde).lt("created_at", ate).limit(10000),
-    admin.from("atendimento_conversas").select(campos).neq("status", "resolvida").limit(10000),
-    admin.from("atendimento_conversas").select(campos).gte("resolvida_em", desde).lt("resolvida_em", ate).limit(10000),
+    consulta().gte("created_at", desde).lt("created_at", ate).limit(10000),
+    consulta().neq("status", "resolvida").limit(10000),
+    consulta().gte("resolvida_em", desde).lt("resolvida_em", ate).limit(10000),
   ]);
   const erro = novasR.error ?? abertasR.error ?? resolvidasR.error;
   if (erro) {

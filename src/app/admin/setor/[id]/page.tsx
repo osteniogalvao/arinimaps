@@ -4,9 +4,9 @@ import { exigirSetor } from "@/lib/setores-servidor";
 import { SETOR_IDS, setorPorId, type SetorId } from "@/lib/setores";
 import { ETAPAS, ETAPA_LABEL } from "@/lib/funil";
 import { lerAgendaSetores } from "@/lib/agenda-setores-servidor";
-import MesaSetor, { type AvisoMesa, type ConversaMesa, type Funil, type ObservacaoMesa, type TarefaMesa } from "@/components/admin/MesaSetor";
+import MesaSetor, { type AvisoMesa, type Funil, type ObservacaoMesa, type TarefaMesa } from "@/components/admin/MesaSetor";
 import { imoveisEsperandoSetor } from "@/lib/imoveis-setor-servidor";
-import { textoSemEnderecoDoAnexo } from "@/lib/atendimento-anexos-legado";
+import { conversasNaMesa } from "@/lib/atendimento-mesa";
 
 export const metadata = { title: "Setor" };
 
@@ -31,17 +31,9 @@ export default async function MesaDoSetor({ params }: PageProps<"/admin/setor/[i
   const setor = setorPorId(id)!;
   const diretoria = id === "diretoria";
   const admin = supabaseAdmin();
-  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: TZ });
+  const momento = new Date();
+  const hoje = momento.toLocaleDateString("en-CA", { timeZone: TZ });
   const em14 = new Date(Date.parse(hoje) + 14 * 86_400_000).toISOString().slice(0, 10);
-
-  // 1. atendimento: a fila do setor (na Diretoria, a caixa central de triagem)
-  let conversas = admin.from("atendimento_conversas")
-    .select("id, codigo, nome, telefone, responsavel, nao_lidas, ultimo_texto, ultima_mensagem_em")
-    .neq("status", "resolvida").order("ultima_mensagem_em", { ascending: false }).limit(300);
-  // na caixa central não entra quem está só com o robô (no menu sem escolher ou com a Ari)
-  conversas = diretoria
-    ? conversas.is("setor", null).or("responsavel.not.is.null,and(ari_ativa_em.is.null,or(menu_enviado_em.is.null,menu_respondido_em.not.is.null))")
-    : conversas.eq("setor", id);
 
   // 2. funis do setor (crm_pipelines) e, no Comercial, o funil de negociação
   const funisSetor = admin.from("crm_pipelines").select("id, nome").eq("setor", id).eq("ativo", true).order("nome");
@@ -63,7 +55,7 @@ export default async function MesaDoSetor({ params }: PageProps<"/admin/setor/[i
   if (!diretoria) obs = obs.eq("setor", id);
 
   const [rConversas, rFunis, rOport, rTarefas, agenda, imoveis, rAvisos, rObs] = await Promise.all([
-    conversas, funisSetor, oportunidades, tarefas, lerAgendaSetores([id], hoje, em14),
+    conversasNaMesa(id), funisSetor, oportunidades, tarefas, lerAgendaSetores([id], hoje, em14),
     imoveisEsperandoSetor(id), avisos, obs,
   ]);
 
@@ -81,7 +73,7 @@ export default async function MesaDoSetor({ params }: PageProps<"/admin/setor/[i
       admin.from("crm_etapas").select("id, pipeline_id, nome, ordem, final").in("pipeline_id", ids).order("ordem"),
       admin.from("crm_itens").select("pipeline_id, etapa_id, prazo_etapa").in("pipeline_id", ids).eq("status", "aberto").limit(5000),
     ]);
-    const agora = Date.now();
+    const agora = momento.getTime();
     for (const p of pipelines) {
       const doFunil = (itens ?? []).filter((i) => i.pipeline_id === p.id);
       const faixas = (etapas ?? []).filter((e) => e.pipeline_id === p.id).map((e) => {
@@ -97,7 +89,7 @@ export default async function MesaDoSetor({ params }: PageProps<"/admin/setor/[i
 
   return (
     <MesaSetor setor={setor} hoje={hoje}
-      conversas={((rConversas.data ?? []) as ConversaMesa[]).map((c) => ({ ...c, ultimo_texto: textoSemEnderecoDoAnexo(c.ultimo_texto) }))} conversasErro={!!rConversas.error}
+      caixa={rConversas}
       funis={funis} agenda={agenda}
       tarefas={(rTarefas.data ?? []) as TarefaMesa[]} tarefasErro={!!rTarefas.error}
       imoveis={imoveis} avisos={(rAvisos.data ?? []) as AvisoMesa[]}

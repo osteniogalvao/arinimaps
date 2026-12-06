@@ -111,10 +111,10 @@ export async function evolutionApagar(numero: string, waId: string, canal?: stri
  * ARINI não copia o arquivo, só mostra na conversa (áudio do Carlos, 01/12/2026:
  * "o WhatsApp não está aparecendo as fotos").
  */
-export async function evolutionMidiaRecebida(waId: string, canal?: string) {
+export async function evolutionMidiaRecebida(waId: string, canal?: string, numeroDispositivo?: string) {
   const j = await chamar<{ base64?: string; mimetype?: string; fileName?: string }>(
     "POST", `/chat/getBase64FromMediaMessage/${encodeURIComponent(instancia(canal))}`,
-    { message: { key: { id: waId } }, convertToMp4: false }, 40_000);
+    { message: { key: { id: waId, ...(numeroDispositivo ? { fromMe: true, remoteJid: numeroDispositivo + "@s.whatsapp.net" } : {}) } }, convertToMp4: false }, 40_000);
   if (typeof j?.base64 !== "string" || !j.base64) throw new EvolutionErro("A Evolution não devolveu o arquivo.");
   return { dados: Buffer.from(j.base64, "base64"), mimetype: j.mimetype || "application/octet-stream", nome: j.fileName ?? null };
 }

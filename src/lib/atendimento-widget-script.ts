@@ -316,7 +316,7 @@ export function montarScript(base: string, token: string): string {
   // Sessão, histórico e polling
   // ---------------------------------------------------------------
   function abrirSessao(preChat) {
-    var corpoReq = { contactToken: contactToken, referrer: null };
+    var corpoReq = {};
     if (preChat) corpoReq.preChat = preChat;
     return postar("/session", corpoReq).then(function (r) {
       if (r && r.contactToken) gravarToken(r.contactToken);
@@ -370,7 +370,7 @@ export function montarScript(base: string, token: string): string {
     var preparo = sessaoPronta ? Promise.resolve() : abrirSessao(null);
 
     preparo.then(function () {
-      return postar("/messages", { contactToken: contactToken, texto: texto });
+      return postar("/messages", { texto: texto });
     }).then(function (r) {
       if (r && r.mensagem) absorver([r.mensagem]);
       ligarPolling();

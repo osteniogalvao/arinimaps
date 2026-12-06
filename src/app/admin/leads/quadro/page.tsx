@@ -4,35 +4,60 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirCrm2 } from "@/lib/crm2/sessao";
 import { Button } from "@/components/crm2/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/crm2/ui/card";
-import { LEAD_STAGES, ORIGENS_LEAD, colunaDaEtapa } from "@/lib/crm2/tipos";
-import { LeadsKanban, type CartaoLead } from "@/components/crm2/LeadsKanban";
+import { LEAD_STAGES, ORIGENS_LEAD } from "@/lib/crm2/tipos";
+import { LeadsKanban, type CartaoLead, type ColunaLeads } from "@/components/crm2/LeadsKanban";
 
-type Bruto = {
-  id: string; codigo: string; etapa: string; created_at: string; updated_at: string;
-  lead: { nome: string | null; telefone: string | null; email: string | null; origem: string | null } | null;
-  property: { codigo: string | null; titulo: string | null } | null;
-};
+type Contagem = { origem: string; coluna: string; quantidade: number };
+const tamanhoPagina = 15;
 
-/** Leads do CRM antigo (funil + kanban) sobre as oportunidades do Arini Brasil. */
-export default async function LeadsCrm2({ searchParams }: { searchParams: Promise<{ origem?: string }> }) {
+export default async function LeadsCrm2({ searchParams }: PageProps<"/admin/leads/quadro">) {
   const perfil = await exigirCrm2(["comercial", "administrativo", "recepcao"]);
-  const origem = (await searchParams).origem ?? "";
-  const { data } = await supabaseAdmin().from("oportunidades_oficiais")
-    .select("id, codigo, etapa, created_at, updated_at, lead:leads(nome, telefone, email, origem), property:properties(codigo, titulo)")
-    .order("updated_at", { ascending: false }).limit(800);
-  const todos = (data ?? []) as unknown as Bruto[];
-  const lista = origem ? todos.filter((o) => (o.lead?.origem ?? "outros") === origem) : todos;
-  const cartoes: CartaoLead[] = lista.map((o) => ({
-    id: o.id, coluna: colunaDaEtapa(o.etapa), etapa: o.etapa, nome: o.lead?.nome ?? "—", origem: ORIGENS_LEAD[o.lead?.origem ?? ""] ?? o.lead?.origem ?? "—",
-    telefone: o.lead?.telefone ?? null, email: o.lead?.email ?? null, imovel: o.property?.codigo ?? null, em: o.updated_at,
+  const params = await searchParams;
+  const origem = typeof params.origem === "string" ? params.origem : "";
+  const arquivado = params.carteira === "arquivados";
+  const db = supabaseAdmin();
+  const { data, error } = await db.rpc("fn_quadro_leads_contagens", { p_arquivado: arquivado });
+  if (error) throw new Error("Não foi possível contar os leads do quadro.");
+  const contagens: Contagem[] = data ?? [];
+  const atual = contagens.filter(c => !origem || c.origem === origem);
+  const etapas = [...LEAD_STAGES, ...(atual.some(c => c.coluna === "sem_etapa")
+    ? [{ key: "sem_etapa", label: "Sem etapa correspondente", color: "bg-slate-400" }] : [])];
+  function link(filtro: string, arquivo: boolean, paginar?: { chave: string; numero: number }) {
+    const q = new URLSearchParams();
+    if (filtro) q.set("origem", filtro);
+    if (arquivo) q.set("carteira", "arquivados");
+    if (paginar) for (const etapa of etapas) {
+      const n = etapa.key === paginar.chave ? paginar.numero : Number(params["p_" + etapa.key]);
+      if (Number.isSafeInteger(n) && n > 1) q.set("p_" + etapa.key, String(n));
+    }
+    return "/admin/leads/quadro" + (q.size ? "?" + q : "");
+  }
+  const colunas: ColunaLeads[] = await Promise.all(etapas.map(async etapa => {
+    const total = atual.filter(c => c.coluna === etapa.key).reduce((n,c) => n + Number(c.quantidade), 0);
+    const ultima = Math.max(1, Math.ceil(total / tamanhoPagina));
+    const numero = Number(params["p_" + etapa.key]);
+    const pagina = Number.isSafeInteger(numero) ? Math.min(ultima, Math.max(1, numero)) : 1;
+    let cartoes: CartaoLead[] = [];
+    if (total) {
+      let consulta = db.from("crm_quadro_leads").select("*").eq("coluna", etapa.key).eq("arquivado", arquivado);
+      if (origem) consulta = consulta.eq("origem", origem);
+      const r = await consulta.order("em", { ascending: false, nullsFirst: false }).order("tipo").order("id")
+        .range((pagina - 1) * tamanhoPagina, pagina * tamanhoPagina - 1);
+      if (r.error) throw new Error("Não foi possível consultar a coluna de leads.");
+      cartoes = r.data as CartaoLead[];
+    }
+    return { ...etapa, total, cartoes,
+      anterior: pagina > 1 ? link(origem, arquivado, { chave: etapa.key, numero: pagina - 1 }) : undefined,
+      proxima: pagina < ultima ? link(origem, arquivado, { chave: etapa.key, numero: pagina + 1 }) : undefined };
   }));
-  const fechados = cartoes.filter((c) => c.coluna === "fechado").length;
-  const ativos = cartoes.filter((c) => !["fechado", "perdido", "pos_venda"].includes(c.coluna)).length;
-  const conversao = cartoes.length ? ((fechados / cartoes.length) * 100).toFixed(1) : "0";
-  const porEtapa = LEAD_STAGES.map((s) => ({ nome: s.label, cor: s.color, n: cartoes.filter((c) => c.coluna === s.key).length })).filter((x) => x.n);
-  const origens: Record<string, number> = {};
-  for (const o of todos) { const k = o.lead?.origem ?? "outros"; origens[k] = (origens[k] ?? 0) + 1; }
-  const porOrigem = Object.entries(origens).sort((a, b) => b[1] - a[1]);
+  const total = colunas.reduce((n,c) => n + c.total, 0);
+  const fechados = colunas.find(c => c.key === "fechado")?.total ?? 0;
+  const ativos = colunas.filter(c => !["fechado", "perdido", "pos_venda"].includes(c.key)).reduce((n,c) => n+c.total,0);
+  const conversao = total ? ((fechados / total) * 100).toFixed(1) : "0";
+  const porEtapa = colunas.filter(c => c.total).map(c => ({ nome: c.label, cor: c.color, n: c.total }));
+  const origens: Record<string, number> = Object.create(null);
+  for (const c of contagens) origens[c.origem] = (origens[c.origem] ?? 0) + Number(c.quantidade);
+  const porOrigem = Object.entries(origens).sort((a,b) => b[1] - a[1]);
   const max1 = Math.max(1, ...porEtapa.map((x) => x.n));
   const max2 = Math.max(1, ...porOrigem.map((x) => x[1]));
 
@@ -49,15 +74,19 @@ export default async function LeadsCrm2({ searchParams }: { searchParams: Promis
         </div>
       </div>
 
+      <nav aria-label="Carteira" className="flex gap-3">
+        <Link className="text-verde underline" aria-current={!arquivado ? "page" : undefined} href={link("", false)}>Carteira</Link>
+        <Link className="text-verde underline" aria-current={arquivado ? "page" : undefined} href={link("", true)}>Arquivados</Link>
+      </nav>
       <div className="flex flex-wrap gap-2">
-        <Link href="/admin/leads/quadro" className={`px-3 py-1.5 rounded-md text-sm border ${!origem ? "bg-arini text-white border-arini" : "bg-white hover:bg-muted"}`}>Todas as origens</Link>
+        <Link href={link("", arquivado)} className={`px-3 py-1.5 rounded-md text-sm border ${!origem ? "bg-arini text-white border-arini" : "bg-white hover:bg-muted"}`}>Todas as origens</Link>
         {porOrigem.map(([o]) => (
-          <Link key={o} href={`/admin/leads/quadro?origem=${o}`} className={`px-3 py-1.5 rounded-md text-sm border ${origem === o ? "bg-arini text-white border-arini" : "bg-white hover:bg-muted"}`}>{ORIGENS_LEAD[o] ?? o}</Link>
+          <Link key={o} href={link(o, arquivado)} className={`px-3 py-1.5 rounded-md text-sm border ${origem === o ? "bg-arini text-white border-arini" : "bg-white hover:bg-muted"}`}>{ORIGENS_LEAD[o] ?? o}</Link>
         ))}
       </div>
 
       <div className="grid md:grid-cols-4 gap-4">
-        <Card><CardContent className="pt-6"><div className="text-xs uppercase text-muted-foreground">Total leads</div><div className="text-2xl text-arini font-semibold">{cartoes.length}</div></CardContent></Card>
+        <Card><CardContent className="pt-6"><div className="text-xs uppercase text-muted-foreground">Total leads</div><div className="text-2xl text-arini font-semibold">{total}</div></CardContent></Card>
         <Card><CardContent className="pt-6"><div className="text-xs uppercase text-muted-foreground">Em atendimento</div><div className="text-2xl text-blue-600 font-semibold">{ativos}</div></CardContent></Card>
         <Card><CardContent className="pt-6"><div className="text-xs uppercase text-muted-foreground">Fechados</div><div className="text-2xl text-emerald-600 font-semibold">{fechados}</div></CardContent></Card>
         <Card><CardContent className="pt-6"><div className="text-xs uppercase text-muted-foreground">Conversão</div><div className="text-2xl text-gold-gradient font-semibold">{conversao}%</div></CardContent></Card>
@@ -82,7 +111,7 @@ export default async function LeadsCrm2({ searchParams }: { searchParams: Promis
 
       <Card>
         <CardHeader><CardTitle>Kanban</CardTitle></CardHeader>
-        <CardContent><LeadsKanban inicial={cartoes} podeMover={!perfil.somenteLeitura} /></CardContent>
+        <CardContent><LeadsKanban colunas={colunas} podeMover={!perfil.somenteLeitura} /></CardContent>
       </Card>
     </div>
   );

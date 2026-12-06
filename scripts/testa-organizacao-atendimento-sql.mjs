@@ -35,6 +35,13 @@ test("equipes, caixas, SLA, atributos e preservação das associações importad
     const relacionamento=readFileSync(new URL("../supabase/migrations/0210_atendimento_relacionamento.sql",import.meta.url),"utf8");
     await q(relacionamento);await q(relacionamento);
     const operacao=readFileSync(new URL("../supabase/migrations/0215_presenca_automacao_avatar.sql",import.meta.url),"utf8");await q(operacao);await q(operacao);
+    await q(`alter table auth.users add column email_confirmed_at timestamptz,add column deleted_at timestamptz,add column banned_until timestamptz;
+      alter table profiles add column equipe_acesso text default 'operador',add column setores_gestor text[];
+      create table audit_log(user_id uuid,acao text,entidade text,entidade_id uuid,dados_depois jsonb)`);
+    for(const arquivo of ["0199_ponto_historico_arini_negocios","0205_auditoria_imobiliaria","0219_identidades_historicas_e_filiacoes"]){
+      await q(readFileSync(new URL("../supabase/migrations/"+arquivo+".sql",import.meta.url),"utf8"));
+    }
+    const diretor=randomUUID();await q("insert into profiles(user_id,role) values($1,'admin_central')",[diretor]);
     const [equipe,caixa,sla,attr,pessoa,perfilAntigo,semMapa,conv]=Array.from({length:8},randomUUID);
     const horas=[{dia_semana:1,aberto:true,abre:"08:00",fecha:"18:00"},{dia_semana:5,aberto:true,abre:"08:00",fecha:"18:00"}];
     const base={descricao:null,ativo:true,fuso:"America/Sao_Paulo",configuracao_origem:{}};
@@ -42,13 +49,45 @@ test("equipes, caixas, SLA, atributos e preservação das associações importad
       filas:[{...base,id:equipe,tipo:"equipe",nome:"Equipe",canal:null,politica_id:null,horarios:[]},{...base,id:caixa,tipo:"caixa",nome:"Caixa",canal:"site",politica_id:sla,horarios:horas}],
       atributos:[{id:attr,chave:"tipo",nome:"Tipo",descricao:null,tipo:"lista",aplica_a:"conversa",opcoes:["A","B"]}],
       membros:[{fila_id:equipe,perfil_antigo:perfilAntigo},{fila_id:caixa,perfil_antigo:semMapa}],
-      perfis:[{id:perfilAntigo,email:"qa@example.invalid",ativo:true},{id:semMapa,email:"outro@example.invalid",ativo:true}],
+      perfis:[{id:perfilAntigo,nome:"Pessoa QA",email:"qa@example.invalid",ativo:true},{id:semMapa,nome:"Pessoa Dois",email:"outro@example.invalid",ativo:true}],
       conversas:[{id_antigo:randomUUID(),telefone:"551100000012",equipe_id:equipe,caixa_id:caixa,atributos_conversa:{},atributos_contato:{}}]};
     await q("insert into auth.users values($1,'QA@example.invalid')",[pessoa]);await q("insert into profiles(user_id,role) values($1,'analista_arini')",[pessoa]);
     await q("insert into atendimento_conversas(id,telefone,status,etiquetas,created_at) values($1,'551100000012','resolvida','{crm-antigo}','2026-12-04 17:50-03')",[conv]);
     const pre=await gravarOrganizacao(db,dados);assert.equal(pre.conversas_historicas_associadas,1);
     assert.equal((await um("select count(*)::int n from atendimento_filas")).n,0);
-    const feito=await gravarOrganizacao(db,dados,true);assert.equal(feito.vinculos_sem_identidade,1);
+    const feito=await gravarOrganizacao(db,dados,true);assert.equal(feito.vinculos_sem_identidade,2);
+    assert.equal((await um("select count(*)::int n from atendimento_filas_membros")).n,0);
+    const vincular=(ator,origem,mail,tipo="crm")=>q("select public.fn_crm_alterar_identidade($1,$2,$3,'vincular',$4,null) n",[ator,tipo,origem,mail]);
+    const retirar=(origem,esperado,tipo="crm")=>q("select public.fn_crm_alterar_identidade($1,$2,$3,'desvincular',null,$4) n",[diretor,tipo,origem,esperado]);
+    await assert.rejects(vincular(pessoa,perfilAntigo,"qa@example.invalid"),{code:"42501"});
+    await assert.rejects(vincular(diretor,perfilAntigo,"qa@example.invalid"),{code:"P0002"});
+    await q("update auth.users set email_confirmed_at=now() where id=$1",[pessoa]);
+    const outraPessoa=randomUUID();
+    await q("insert into auth.users(id,email,email_confirmed_at,banned_until) values($1,'dois@example.invalid',now(),now()+interval '1 day')",[outraPessoa]);
+    await q("insert into profiles(user_id,role) values($1,'analista_arini')",[outraPessoa]);
+    await assert.rejects(vincular(diretor,semMapa,"dois@example.invalid"),{code:"P0002"});
+    await q("update auth.users set banned_until=null where id=$1",[outraPessoa]);
+    await q("insert into atendimento_filas_membros(fila_id,user_id) values($1,$2)",[caixa,outraPessoa]);
+    assert.equal((await vincular(diretor,semMapa,"dois@example.invalid")).rows[0].n,0);
+    assert.equal((await retirar(semMapa,outraPessoa)).rows[0].n,0);
+    assert.equal((await q("select from atendimento_filas_membros where fila_id=$1 and user_id=$2",[caixa,outraPessoa])).rowCount,1);
+    await q("delete from atendimento_filas_membros where fila_id=$1 and user_id=$2",[caixa,outraPessoa]);
+    assert.equal((await vincular(diretor,perfilAntigo,"qa@example.invalid")).rows[0].n,1);
+    await assert.rejects(vincular(diretor,semMapa,"qa@example.invalid"),{code:"23505"});
+    await assert.rejects(retirar(perfilAntigo,randomUUID()),{code:"P0002"});
+    await q("insert into ponto_antigo_pessoas(tipo,id_antigo,nome) values('perfil',$1,'QA')",[perfilAntigo]);
+    assert.equal((await q("select from ponto_antigo_vinculos")).rowCount,0);
+    await vincular(diretor,perfilAntigo,"qa@example.invalid","perfil");
+    await assert.rejects(vincular(diretor,semMapa,"qa@example.invalid"),{code:"23505"});
+    const colaborador=randomUUID();await q("insert into ponto_antigo_pessoas(tipo,id_antigo,perfil_antigo,nome) values('colaborador',$1,$2,'QA')",[colaborador,perfilAntigo]);
+    await assert.rejects(vincular(diretor,colaborador,"dois@example.invalid","colaborador"),{code:"23505"});
+    assert.equal((await q("select from ponto_antigo_vinculos")).rowCount,1);
+    await retirar(perfilAntigo,pessoa,"perfil");
+    assert.equal((await q("select from ponto_antigo_vinculos")).rowCount,0);
+    assert.equal((await retirar(perfilAntigo,pessoa)).rows[0].n,1);
+    assert.equal((await vincular(diretor,perfilAntigo,"qa@example.invalid")).rows[0].n,1);
+    assert.equal((await gravarOrganizacao(db,dados,true)).atendimento_filas_membros,0);
+
     assert.equal((await um("select fila_equipe_id,fila_caixa_id from atendimento_conversas where id=$1",[conv])).fila_caixa_id,caixa);
     assert.equal((await um("select fn_atendimento_recebe_aviso($1,$2) ok",[pessoa,conv])).ok,true);
     await q("insert into atendimento_permissoes(user_id,papel) values($1,'bloqueado')",[pessoa]);
@@ -61,6 +100,11 @@ test("equipes, caixas, SLA, atributos e preservação das associações importad
     assert.equal((await um("select atributos_conversa->>'tipo' v from atendimento_conversas where id=$1",[conv])).v,"A");
     await q("delete from atendimento_filas_membros where user_id=$1",[pessoa]);await gravarOrganizacao(db,dados,true);
     assert.equal((await um("select count(*)::int n from atendimento_filas_membros")).n,0);
+    assert.equal((await um("select estado from crm_filiacoes_negocios where user_id=$1",[pessoa])).estado,"revogada");
+    await retirar(perfilAntigo,pessoa);await vincular(diretor,perfilAntigo,"qa@example.invalid");
+    assert.equal((await um("select count(*)::int n from atendimento_filas_membros")).n,0);
+    assert.equal((await um("select has_function_privilege('authenticated','public.fn_crm_alterar_identidade(uuid,text,uuid,text,text,uuid)','execute') or has_function_privilege('service_role','public.fn_crm_reconciliar_filiacoes(uuid)','execute') p")).p,false);
+    assert.ok((await um("select count(*)::int n from audit_log where acao='identidade_historica_vincular'")).n>=2);
     const filtro=[{campo:"canal",operador:"igual",valor:"whatsapp"}];
     assert.equal((await q("select * from fn_atendimento_resultados_segmento($1,$2,1)",[pessoa,JSON.stringify(filtro)])).rowCount,0);
     await q("delete from atendimento_permissoes where user_id=$1",[pessoa]);

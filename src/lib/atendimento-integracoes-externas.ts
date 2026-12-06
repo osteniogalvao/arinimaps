@@ -17,13 +17,14 @@ const erro=(erro:string,status:number)=>Response.json({erro},{status});
 export const hashTokenBot=(v:string)=>createHash("sha256").update(v).digest("hex");
 
 type ConversaExterna={id:string;telefone:string;nome:string|null;canal:string|null;prioridade:string;status:string;etiquetas:string[]|null;fila_caixa_id:string|null;responsavel:string|null;bot_transferido_em:string|null;created_at:string;atributos_conversa:object|null};
-type Msg={id:string;direcao:string;tipo:string|null;texto:string|null;status:string|null;created_at:string};
+type Msg={origem_dispositivo?:boolean;id:string;direcao:string;tipo:string|null;texto:string|null;status:string|null;created_at:string};
 function resumo(c:ConversaExterna){
   return {id:c.id,canal:c.canal??canalDoContato(c.telefone),status:c.status,prioridade:c.prioridade,etiquetas:c.etiquetas??[],inbox_id:c.fila_caixa_id,
     bot_status:c.bot_transferido_em||c.responsavel?"transferida":"ativo",criada_em:c.created_at,atributos:c.atributos_conversa??{}};
 }
 function contato(c:ConversaExterna){return {id:c.id,nome:c.nome,telefone:/^\+?\d+$/.test(c.telefone)?c.telefone:null};}
 function mensagem(m:Msg){return {id:m.id,direcao:m.direcao==="entrada"?"in":"out",tipo:m.tipo,status:m.status,
+  ...(m.origem_dispositivo?{origem:"dispositivo"}:{}),
   texto:m.status==="deleted"||m.status==="apagada"?null:textoSemEnderecoDoAnexo(m.texto??""),
   criada_em:m.created_at};}
 export async function testarEntrega(dest:{id:string;tipo:string;url:string;segredo_cifrado:string|null},evento:string,dados:object,id:string){
@@ -87,7 +88,7 @@ export async function requisicaoBot(req:Request,acao:string,idDaRota?:string){
   const proibido=await db.from("atendimento_bloqueados").select("telefone").eq("telefone",c.telefone).maybeSingle();
   if(proibido.error||proibido.data)return erro("Conversa indisponível.",404);
   if(acao==="consultar"){
-    const ms=await db.from("whatsapp_mensagens").select(MENSAGEM).eq("conversa_id",c.id).order("created_at",{ascending:false}).limit(40);
+    const ms=await db.from("atendimento_historico_mensagens").select("id,direcao,tipo,texto,status,created_at,origem_dispositivo").eq("conversa_id",c.id).order("created_at",{ascending:false}).limit(40);
     if(ms.error)return erro("Falha ao ler o histórico.",503);
     return Response.json({ok:true,conversa:resumo(c),contato:contato(c),mensagens:ms.data.reverse().map(mensagem)},{headers:{"Cache-Control":"private, no-store"}});
   }

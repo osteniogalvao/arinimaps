@@ -174,6 +174,7 @@ export const SETORES: Setor[] = [
     itens: [
       { href: "/admin/captacao", rotulo: "Carteira do captador", icone: "◫" },
       { href: "/admin/captacao/novo", rotulo: "Nova captação", icone: "◫" },
+      { href: "/admin/consulta-imoveis/catalogo", rotulo: "Consulta de imóveis", icone: "⌕" },
     ],
   },
   {

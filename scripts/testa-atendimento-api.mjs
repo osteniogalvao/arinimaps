@@ -94,11 +94,11 @@ const setores=carregar("lib/setores.ts"), regras=carregar("lib/crmSetores.ts"),r
 function ambiente() {
   const dono=randomUUID(),vendas=randomUUID(),juridico=randomUUID(),recepcao=randomUUID(),id=randomUUID(),funil=randomUUID();
   const c={id,codigo:"AT-QA",telefone:"5511000000000",nome:"Contato sintético",setor:null,responsavel:null,status:"aberta",crm_item_id:null,opportunity_id:null,nao_lidas:1,etiquetas:[],resolvida_em:null};
-  const tab={atendimento_conversas:[c],atendimento_menu:[{id:1,ocultar_assinatura:false}],profiles:[{user_id:dono,role:"admin_central",ativo:true},{user_id:vendas,role:"analista_arini",setores:["comercial"],ativo:true},{user_id:juridico,role:"analista_arini",setores:["juridico"],ativo:true},{user_id:recepcao,role:"analista_arini",setores:["suporte"],ativo:true,atendimento_recepcao:true}],atendimento_eventos:[],crm_itens:[],crm_item_eventos:[],whatsapp_mensagens:[],opportunity_events:[],
+  const tab={atendimento_conversas:[c],atendimento_menu:[{id:1,ocultar_assinatura:false,recepcao_ve_atribuidas:true}],profiles:[{user_id:dono,role:"admin_central",ativo:true},{user_id:vendas,role:"analista_arini",setores:["comercial"],ativo:true},{user_id:juridico,role:"analista_arini",setores:["juridico"],ativo:true},{user_id:recepcao,role:"analista_arini",setores:["suporte"],ativo:true,atendimento_recepcao:true}],atendimento_eventos:[],crm_itens:[],crm_item_eventos:[],whatsapp_mensagens:[],opportunity_events:[],
     atendimento_respostas:[],crm_pipelines:[{id:funil,nome:"Vendas",setor:"comercial",ativo:true}],crm_etapas:[{id:randomUUID(),pipeline_id:funil,ordem:0,nome:"Entrada",sla_horas:24,final:false}],
-    atendimento_contato_notas:[],atendimento_bloqueados:[],atendimento_atendentes:[],atendimento_etiquetas:[],atendimento_permissoes:[],atendimento_filas_membros:[]};
+    atendimento_apps_painel:[],atendimento_contato_notas:[],atendimento_bloqueados:[],atendimento_atendentes:[],atendimento_etiquetas:[],atendimento_permissoes:[],atendimento_filas_membros:[]};
   let ator={userId:dono,ehArini:true,setores:setores.SETOR_IDS};const envios=[],avisos=[];
-  const db={from(tabela){assert.ok(Object.hasOwn(tab,tabela),tabela);let op="select",dados;const filtros=[];
+  const db={from(tabela){if(tabela==="atendimento_historico_mensagens")tabela="whatsapp_mensagens";assert.ok(Object.hasOwn(tab,tabela),tabela);let op="select",dados;const filtros=[];
     const ordens = []; let limite = Infinity, anteriores = null;
     const exec=(single=false)=>{let linhas=tab[tabela].filter(r=>filtros.every(([k,v])=>Array.isArray(v)?v.includes(r[k]):r[k]===v));
       if (anteriores) linhas = linhas.filter((r) => r.created_at < anteriores.data || (r.created_at === anteriores.data && r.id < anteriores.id));
@@ -425,4 +425,13 @@ test("Atendimento continua lendo o arquivo simples legado", async () => {
     "@/lib/whatsapp/evolution": {},
   });
   assert.deepEqual(await midia.lerMidiaGuardada(id), { dados: Buffer.from("legado"), nome: "voz.ogg", mimetype: "audio/ogg" });
+});
+
+test("Recepção restrita vê a central e a própria fila, sem acesso direto à conversa já encaminhada",async()=>{
+  const a=ambiente();a.tab.atendimento_menu[0].recepcao_ve_atribuidas=false;a.como(a.recepcao,["recepcao"]);a.c.setor="juridico";a.c.responsavel=a.juridico;
+  assert.equal((await a.get()).status,403);
+  a.c.responsavel=a.recepcao;assert.equal((await a.get()).status,200);
+  a.c.responsavel=null;a.c.setor=null;assert.equal((await a.get()).status,200);
+  a.c.fila_equipe_id=randomUUID();assert.equal((await a.get()).status,403);
+  a.tab.atendimento_filas_membros.push({user_id:a.recepcao,fila_id:a.c.fila_equipe_id});assert.equal((await a.get()).status,200);
 });

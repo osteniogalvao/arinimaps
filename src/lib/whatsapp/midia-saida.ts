@@ -28,7 +28,9 @@ export async function enviarMidiaNaConversa(e:Entrada){
   }
   let codigo:string;
   try{
-    codigo=await enviarArquivoWhatsapp(e.telefone,{tipo:e.tipo,base64:e.dados.toString("base64"),mimetype:e.mime,nome,legenda:e.tipo==="audio"?undefined:e.legenda});
+    codigo=e.telefone.startsWith("wa:")
+      ? await (await import("@/lib/whatsapp/linhas")).enviarNaLinha(e.telefone,e.legenda,{tipo:e.tipo,dados:e.dados,nome,mime:e.mime,legenda:e.legenda})
+      : await enviarArquivoWhatsapp(e.telefone,{tipo:e.tipo,base64:e.dados.toString("base64"),mimetype:e.mime,nome,legenda:e.tipo==="audio"?undefined:e.legenda});
   }catch(e){
     await db.from("whatsapp_mensagens").update({status:"falha",erro:"O provedor não confirmou o envio."}).eq("id",id);
     throw e;

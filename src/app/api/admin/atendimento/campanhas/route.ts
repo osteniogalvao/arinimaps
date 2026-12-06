@@ -23,10 +23,11 @@ const falta0182 = (m?: string) => !!m && /atendimento_campanha|42P01|does not ex
 const erro = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
 const CAMPOS = "id, nome, tipo, mensagem, publico, status, agendado_para, limite_dia, total, enviados, falhas, ultimo_envio_em, criado_por, created_at";
 
-async function podeCuidar(a: Ator) {
+async function podeCuidar(a: Ator & {recepcaoVeAtribuidas?:boolean}) {
   if (a.somenteLeitura) return false;
   if (temSetor(a, "diretoria", "marketing")) return true;
-  return (await papelAtendimento(a)) !== "atendente";
+  const papel=await papelAtendimento(a);
+  return papel==="administrador" || (papel==="recepcao" && a.recepcaoVeAtribuidas===true);
 }
 
 type Contato = { telefone: string; nome: string | null; setor: string | null; perfil_tipo: string | null; etiquetas: string[] | null; ultima_entrada_em: string | null; status: string; etapa?:string|null; origem?:string|null };

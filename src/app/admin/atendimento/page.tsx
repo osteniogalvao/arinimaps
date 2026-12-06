@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
-import { atorAtendimento, falta0156, filtroDaFila, papelAtendimento, podeVer, type Conversa } from "@/lib/atendimento";
+import { atorAtendimento, falta0156, filtroVisivel, papelAtendimento, podeVer, type Conversa } from "@/lib/atendimento";
 import { textoSemEnderecoDoAnexo } from "@/lib/atendimento-anexos-legado";
 import { caixasDoAtendimento } from "@/lib/atendimento-caixas";
 import InboxAtendimento from "@/components/atendimento/InboxAtendimento";
@@ -32,7 +32,9 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
       </div>
     );
   }
-  const caixa = typeof q.caixa === "string" && (caixas.some((c) => c.id === q.caixa) || q.caixa === "adiadas") ? q.caixa : padrao;
+  const anterior = q.vista === "encerradas" ? "resolvidas" : q.vista;
+  const caixaPedida = typeof q.caixa === "string" ? q.caixa : typeof anterior === "string" ? anterior : null;
+  const caixa = caixaPedida && (caixas.some((c) => c.id === caixaPedida) || caixaPedida === "adiadas") ? caixaPedida : padrao;
   const busca = typeof q.q === "string" ? q.q.trim().slice(0, 60) : "";
   // filtros e ordenar (como no atendimento da Arini Negócios)
   const texto = (v: unknown) => (typeof v === "string" ? v : "");
@@ -46,16 +48,22 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
 
   const tamanho = 150;
   const solicitada = typeof q.pagina === "string" && /^[1-9]\d{0,5}$/.test(q.pagina) ? Number(q.pagina) : 1;
-  let consulta = admin.from("atendimento_fila_operacional").select("*", { count: "exact" });
-  if (!triagem) consulta = consulta.or(filtroDaFila(a));
+  const fonte = caixa === "mencoes" ? "atendimento_fila_mencoes" : caixa === "nao_atendidas" ? "atendimento_fila_sem_resposta" : "atendimento_fila_operacional";
+  let consulta = admin.from(fonte).select("*", { count: "exact" });
+  if (caixa === "mencoes") consulta = consulta.eq("mencionado", a.userId);
+  const escopo=filtroVisivel(a,papel);
+  if (escopo) consulta=consulta.or(escopo);
   if (caixa === "resolvidas") consulta = consulta.eq("status", "resolvida");
-  else consulta = consulta.neq("status", "resolvida");
-  if (caixa === "minhas") consulta = consulta.eq("responsavel", a.userId);
+  else if (caixa !== "mencoes") consulta = consulta.neq("status", "resolvida");
+  if (caixa === "minhas") {
+    const filas = a.filasAtendimento ?? [];
+    consulta = filas.length ? consulta.or(`responsavel.eq.${a.userId},and(responsavel.is.null,fila_equipe_id.in.(${filas.join(",")}))`) : consulta.eq("responsavel",a.userId);
+  }
   else if (caixa === "central" || caixa === "automatico") consulta = consulta.is("fila_equipe_id", null).is("setor", null).is("responsavel", null).eq("automatica", caixa === "automatico");
   else if (caixa.startsWith("setor:")) consulta = consulta.eq("setor", caixa.slice(6));
   else if (caixa.startsWith("caixa:")) consulta = consulta.eq("fila_caixa_id", caixa.slice(6));
   else if (caixa.startsWith("equipe:")) consulta = consulta.eq("fila_equipe_id", caixa.slice(7));
-  if (caixa !== "resolvidas") consulta = consulta.eq("adiada", caixa === "adiadas");
+  if (!["resolvidas","mencoes","nao_atendidas"].includes(caixa)) consulta = consulta.eq("adiada", caixa === "adiadas");
   if (busca) {
     const digitos = busca.replace(/\D/g, "");
     const termo = busca.replace(/[^\p{L}\p{N}\s-]/gu, " ").trim();
@@ -90,7 +98,18 @@ export default async function Atendimento({ searchParams }: PageProps<"/admin/at
   const ids = [...new Set(conversas.map((c) => c.responsavel).filter(Boolean))] as string[];
   const { data: pessoas } = ids.length ? await admin.from("profiles").select("user_id, nome").in("user_id", ids) : { data: [] };
   const nomeDe = new Map((pessoas ?? []).map((p) => [p.user_id as string, (p.nome as string) || "Sem nome"]));
-  const aberta = typeof q.conversa === "string" && /^[0-9a-f-]{36}$/i.test(q.conversa) ? q.conversa : null;
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  let aberta = typeof q.conversa === "string" && uuid.test(q.conversa) ? q.conversa : null;
+  if (!aberta && typeof q.c === "string" && uuid.test(q.c)) {
+    const ref = await admin.from("atendimento_conversas_origem").select("conversa_id").eq("id_antigo", q.c).maybeSingle();
+    if (ref.error) throw new Error("Não foi possível consultar o vínculo da conversa anterior.");
+    if (ref.data) {
+      const destino = await admin.from("atendimento_conversas").select("id,setor,responsavel,fila_equipe_id,fila_caixa_id")
+        .eq("id", ref.data.conversa_id).maybeSingle();
+      if (destino.error) throw new Error("Falha ao abrir a conversa.");
+      if (destino.data && podeVer(a, papel, destino.data)) aberta = destino.data.id;
+    }
+  }
 
   return (
     <InboxAtendimento papel={papel} triagem={triagem} diretoria={papel === "administrador"} caixas={caixas} caixa={caixa}

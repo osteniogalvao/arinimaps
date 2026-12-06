@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { logAudit } from "@/lib/audit";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { provedorWhatsapp } from "@/lib/meta";
@@ -142,6 +142,21 @@ export async function POST(request: Request) {
   if (tipo === "messages.upsert") {
     const v: ValorWhatsapp = { messages: [], contacts: [] };
     for (const d of itens as MensagemEvolution[]) {
+      if (d.key?.fromMe && principal && !cotacoes) {
+        const eco = traduzirMensagem({ ...d, key: { ...d.key, fromMe: false } })?.msg;
+        if (eco && ["text","image","audio","video","document","sticker","location"].includes(eco.type)) {
+          const t = Number(eco.timestamp);
+          const instante = Number.isFinite(t) && t > 0 && t < 4e9 ? new Date(t * 1000).toISOString() : null;
+          const {data:reserva,error} = await supabaseAdmin().rpc("fn_guardar_eco_evolution", {p_linha:null,p_instancia:instancia,
+            p_numero:eco.from,p_evento:eco.id,p_tipo:eco.type,p_texto:eco.text?.body || "[" + eco.type + "]",p_instante:instante});
+          if (error) return NextResponse.json({ok:false},{status:503});
+          if (reserva && ["image","audio","video","document","sticker"].includes(eco.type)) after(async()=>{
+            const {guardarMidiaRecebida}=await import("@/lib/whatsapp/midia");
+            await guardarMidiaRecebida(reserva,eco.id,instancia,eco.from);
+          });
+        }
+        continue;
+      }
       const t = traduzirMensagem(d);
       if (!t) continue;
       v.messages!.push(t.msg);
@@ -166,6 +181,10 @@ export async function POST(request: Request) {
       const id = d.keyId ?? d.key?.id ?? d.messageId;
       const status = statusEvolution(d.status);
       if (typeof id === "string" && id && status) statuses.push({ id, status, ...(status === "failed" ? { errors: [{ title: "Falha informada pela Evolution" }] } : {}) });
+    }
+    if (principal && !cotacoes) for (const s of statuses) {
+      const {error} = await supabaseAdmin().rpc("fn_recibo_eco_evolution",{p_wa_id:s.id,p_status:s.status});
+      if (error) return NextResponse.json({ok:false},{status:503});
     }
     if (statuses.length && !(await processarValorWhatsapp({ statuses }, canal))) return NextResponse.json({ ok: false }, { status: 503 });
   } else if (tipo === "connection.update") {

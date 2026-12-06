@@ -12,9 +12,9 @@
 export type PosicaoTag = "head" | "body_inicio" | "body_fim";
 
 export const POSICOES: { id: PosicaoTag; rotulo: string; ajuda: string }[] = [
-  { id: "head", rotulo: "Dentro do <head>", ajuda: "Onde vão o Google Tag Manager (parte 1), o Google Analytics, o Meta Pixel e o TikTok." },
-  { id: "body_inicio", rotulo: "Logo depois de abrir o <body>", ajuda: "Onde vai a parte 2 do Google Tag Manager (o <noscript>)." },
-  { id: "body_fim", rotulo: "No fim do <body>", ajuda: "Para chats, widgets e scripts que podem carregar por último." },
+  { id: "head", rotulo: "Dentro do <head>", ajuda: "Cabeçalho do documento de medição." },
+  { id: "body_inicio", rotulo: "Logo depois de abrir o <body>", ajuda: "Início do documento de medição." },
+  { id: "body_fim", rotulo: "No fim do <body>", ajuda: "Final do documento de medição." },
 ];
 
 /** O que o site recebe de cada código ativo (nome e auditoria ficam no admin). */

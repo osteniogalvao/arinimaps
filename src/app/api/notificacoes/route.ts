@@ -13,9 +13,9 @@ export async function GET() {
   if (!a) return NextResponse.json({ itens: [], naoLidas: 0 });
   const admin = supabaseAdmin();
   const [{ data, error }, { count }] = await Promise.all([
-    admin.from("notificacoes").select("id, nivel, titulo, texto, link, lida_em, created_at").eq("user_id", a.userId)
+    admin.from("atendimento_notificacoes_visiveis").select("id, nivel, titulo, texto, link, lida_em, created_at").eq("user_id", a.userId)
       .order("created_at", { ascending: false }).limit(30),
-    admin.from("notificacoes").select("id", { count: "exact", head: true }).eq("user_id", a.userId).is("lida_em", null),
+    admin.from("atendimento_notificacoes_visiveis").select("id", { count: "exact", head: true }).eq("user_id", a.userId).is("lida_em", null),
   ]);
   if (error) return NextResponse.json({ itens: [], naoLidas: 0 });
   return NextResponse.json({ itens: data ?? [], naoLidas: count ?? 0 });

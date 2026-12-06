@@ -51,7 +51,7 @@ export function falta0156(msg: string | undefined) {
   return !!msg && /atendimento_|conversa_id|atendimento_recepcao|42P01|does not exist/.test(msg);
 }
 
-export type AtorDaCaixa = Ator & { administradorCaixa?: boolean; filasAtendimento?: string[] };
+export type AtorDaCaixa = Ator & { administradorCaixa?: boolean; recepcaoVeAtribuidas?:boolean; filasAtendimento?: string[] };
 
 /** O acesso à Caixa pode ser retirado sem desativar o usuário dos outros setores. */
 export async function atorAtendimento(): Promise<AtorDaCaixa | null> {
@@ -59,12 +59,13 @@ export async function atorAtendimento(): Promise<AtorDaCaixa | null> {
   if (!a?.ehArini) return null;
   if (temSetor(a, "diretoria")) return { ...a, administradorCaixa: true };
   const db = supabaseAdmin();
-  const [permissao, membros] = await Promise.all([
+  const [permissao, membros, conta] = await Promise.all([
     db.from("atendimento_permissoes").select("papel").eq("user_id", a.userId).maybeSingle(),
     db.from("atendimento_filas_membros").select("fila_id").eq("user_id", a.userId),
+    db.from("atendimento_menu").select("recepcao_ve_atribuidas").eq("id",1).maybeSingle(),
   ]);
   if (permissao.error || permissao.data?.papel === "bloqueado") return null;
-  return { ...a, administradorCaixa: permissao.data?.papel === "administrador", filasAtendimento: (membros.data ?? []).map(m => m.fila_id) };
+  return { ...a, recepcaoVeAtribuidas:conta.data?.recepcao_ve_atribuidas===true, administradorCaixa: permissao.data?.papel === "administrador", filasAtendimento: (membros.data ?? []).map(m => m.fila_id) };
 }
 
 export async function papelAtendimento(a: AtorDaCaixa): Promise<PapelAtendimento> {
@@ -76,7 +77,8 @@ export async function papelAtendimento(a: AtorDaCaixa): Promise<PapelAtendimento
 
 export function podeVer(a: AtorDaCaixa, papel: PapelAtendimento, c: Pick<Conversa, "setor" | "responsavel" | "fila_equipe_id" | "fila_caixa_id">) {
   if (!a.ehArini) return false;
-  if (papel === "administrador" || papel === "recepcao") return true;
+  if (papel === "administrador") return true;
+  if (papel === "recepcao" && (a.recepcaoVeAtribuidas===true || (!c.responsavel&&!c.setor&&!c.fila_equipe_id))) return true;
   if (c.responsavel === a.userId) return true;
   if (c.fila_equipe_id) return !!a.filasAtendimento?.includes(c.fila_equipe_id);
   if (c.fila_caixa_id && a.filasAtendimento?.includes(c.fila_caixa_id)) return true;
@@ -91,6 +93,13 @@ export function filtroDaFila(a: AtorDaCaixa) {
     partes.push(`fila_equipe_id.in.(${ids})`, `and(fila_equipe_id.is.null,fila_caixa_id.in.(${ids}))`);
   }
   return partes.join(",");
+}
+
+/** Filtro que precisa ser aplicado antes de contar, ordenar ou paginar registros. */
+export function filtroVisivel(a:AtorDaCaixa,papel:PapelAtendimento) {
+  if(papel==="administrador" || (papel==="recepcao" && a.recepcaoVeAtribuidas===true))return null;
+  const pessoal=filtroDaFila(a);
+  return papel==="recepcao" ? pessoal+",and(responsavel.is.null,setor.is.null,fila_equipe_id.is.null)" : pessoal;
 }
 
 /**
@@ -118,13 +127,15 @@ export function estaAdiada(c: { adiada_ate?: string | null; adiada_em?: string |
 export const podeTriar = (papel: PapelAtendimento) => papel !== "atendente";
 
 export async function eventoAtendimento(e: {
-  conversa_id: string; acao: string; texto?: string | null; autor?: string | null;
+  conversa_id: string; acao: string; texto?: string | null; autor?: string | null; mencionados?: string[];
   de_setor?: string | null; para_setor?: string | null; de_user?: string | null; para_user?: string | null;
 }) {
-  await supabaseAdmin().from("atendimento_eventos").insert({
+  const {error} = await supabaseAdmin().from("atendimento_eventos").insert({
     conversa_id: e.conversa_id, acao: e.acao, texto: e.texto ?? null, autor: e.autor ?? null,
+    ...(e.mencionados?.length ? { mencionados: e.mencionados } : {}),
     de_setor: e.de_setor ?? null, para_setor: e.para_setor ?? null, de_user: e.de_user ?? null, para_user: e.para_user ?? null,
   });
+  if (error && e.acao === "nota") throw new Error("Não foi possível guardar a nota interna.");
 }
 
 // ---------------------------------------------------------------------------

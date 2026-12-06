@@ -4,10 +4,12 @@ import { readFileSync } from "node:fs";
 import { compileFunction } from "node:vm";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
 import ts from "typescript";
+import * as jsx from "react/jsx-runtime";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const load=(file,deps={})=>{
   const source=readFileSync(new URL("../src/"+file,import.meta.url),"utf8");
-  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const js=ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const exports={};compileFunction(js,["require","exports"])(k=>{assert.ok(Object.hasOwn(deps,k),k);return deps[k]},exports);return exports;
 };
 const regras=load("lib/atendimento-widget.ts"),ed=load("lib/atendimento-edicao.ts"),corpo=load("lib/seguranca/json-limitado.ts");
@@ -167,4 +169,59 @@ test("Fichas imobiliárias por origem respeitam as carteiras, papéis e perfis d
   const parecer=()=>api.POST(new Request(site+"/parecer",{method:"POST",body:JSON.stringify({acao:"parecer",status:"aprovado",matricula_atualizada:true,tem_onus:false,apto_juridicamente:true,observacoes:"Fixture"})}),{params:Promise.resolve({id:nativo})});
   assert.equal((await parecer()).status,403);ator.setores=["recepcao"];assert.equal((await parecer()).status,403);
   ator.setores=["juridico"];assert.equal((await parecer()).status,200);ator.somenteLeitura=true;assert.equal((await parecer()).status,403);assert.equal(aud,1);
+});
+
+test("Cinco paletas da caixa respeitam a escolha pessoal, o padrão da Diretoria e os perfis antigos",()=>{
+  const pal=load("lib/atendimento-paleta.ts"),prefs=load("lib/preferencias.ts",{"./atendimento-paleta":pal});
+  assert.deepEqual(Object.keys(pal.PALETAS_ATENDIMENTO),["whatsapp","verde_arini","grafite","azul","dourado"]);
+  assert.equal(pal.paletaEfetiva("auto","azul"),"azul");assert.equal(pal.paletaEfetiva("grafite","azul"),"grafite");assert.equal(pal.paletaEfetiva(null,"cor inválida"),"verde_arini");
+  assert.equal(prefs.normalizar({tema:"claro"}).atendimento_cor,"auto");assert.deepEqual(prefs.parcialValido({atendimento_cor:"azul",site:1}),{atendimento_cor:"azul"});
+  assert.deepEqual(prefs.parcialValido({atendimento_cor:"cor inválida"}),{});
+});
+
+test("Telas nativas de proprietários, clientes e corretores limitam acesso, edição e anexos por função",async()=>{
+  const pessoa=id(), tabelas={crm_clientes_equipe:[{id:pessoa,nome:"Cliente QA"}],crm_proprietarios_equipe:[{id:pessoa,nome:"Titular QA"}],
+    crm_imovel_partes:[],crm_documentos_clientes:[],crm_corretores_equipe:[{id:pessoa,nome:"Corretor QA"}]};
+  const db=mockDb(tabelas);let setor="administrativo",leitura=false;
+  const base={"react/jsx-runtime":jsx,"next/link":{default:"a"},"next/navigation":{notFound(){throw Error("404")},redirect(){throw Error("redirect")}},
+    "@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/setores-servidor":{exigirSetor:async(...s)=>{if(!s.includes(setor))throw Error("403");return {setores:[setor],equipe_acesso:leitura?"leitura":"operador"};}}};
+  const cadastro=load("app/admin/pessoas/[tipo]/[id]/page.tsx",{...base,"@/lib/imovel/origem-negocios":{procurarPessoaImobiliaria:async()=>null},"@/lib/registros":{PAPEIS_IMOVEL:[]},
+    "@/components/crm/EnviarDocumentoCliente":{default:()=>"CAMPO UPLOAD QA",SituacaoDocumento:()=>null}}).default;
+  const corretor=load("app/admin/corretores/[id]/page.tsx",base).default;
+  const ficha=async(tipo)=>renderToStaticMarkup(await cadastro({params:Promise.resolve({tipo,id:pessoa})}));
+  assert.match(await ficha("proprietario"),/Titular QA/);assert.match(await ficha("cliente"),/CAMPO UPLOAD QA/);
+  assert.match(renderToStaticMarkup(await corretor({params:{id:pessoa}})),/Corretor QA/);
+  setor="juridico";leitura=true;assert.doesNotMatch(await ficha("cliente"),/CAMPO UPLOAD QA/);assert.match(await ficha("cliente"),/Documentos do cliente/);
+  await assert.rejects(corretor({params:{id:pessoa}}),/403/);setor="recepcao";await assert.rejects(ficha("cliente"),/403/);
+  setor="comercial";assert.match(await ficha("proprietario"),/Titular QA/);await assert.rejects(ficha("cliente"),/403/);
+});
+
+test("Ação da paleta geral exige Diretoria, valida o catálogo e grava apenas a configuração da equipe",async()=>{
+  const pal=load("lib/atendimento-paleta.ts"),idUsuario=id(),campos=new FormData();campos.set("cor","azul");
+  let setores=["atendimento"],leitura=false,atual=null;
+  const fonte=readFileSync(new URL("../src/app/admin/atendimento/perfil/page.tsx",import.meta.url),"utf8")+"\nexport { salvarPaletaConta };";
+  const compilado=ts.transpileModule(fonte,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const deps={"@/lib/atendimento-conta":load("lib/atendimento-conta.ts"),"react/jsx-runtime":jsx,"./Paleta":{},"@/lib/authz":{temSetor:(a,s)=>a.setores.includes(s)},"@/lib/atendimento-paleta":pal,
+    "next/link":{},"next/navigation":{redirect:v=>{throw Error(v)}},"next/cache":{revalidatePath(){}},
+    "@/components/ui/Pagina":{},"@/components/atendimento/MeuPerfilAtendimento":{},"@/lib/atendimento-acesso":{acessoAtendimento:async()=>({a:{setores,somenteLeitura:leitura,userId:idUsuario},diretoria:true})},
+    "@/lib/supabase/admin":{supabaseAdmin:()=>({from:t=>{assert.equal(t,"settings");return {upsert:async d=>{atual=d;return {error:null}}};}})},"@/lib/audit":{logAudit:async()=>{}},"./Preferencias":{}};
+  const out={};compileFunction(compilado,["exports","require"])(out,k=>deps[k]);
+  await assert.rejects(out.salvarPaletaConta(campos),/perfil/);assert.equal(atual,null);
+  setores=["diretoria"];leitura=true;await assert.rejects(out.salvarPaletaConta(campos),/perfil/);assert.equal(atual,null);
+  leitura=false;campos.set("cor","invalida");await assert.rejects(out.salvarPaletaConta(campos),/perfil/);assert.equal(atual,null);
+  campos.set("cor","azul");await assert.rejects(out.salvarPaletaConta(campos),/salvo=paleta/);assert.deepEqual(atual,{chave:"atendimento_paleta_padrao",valor:"azul"});
+});
+
+test("Apps da conversa exigem origem externa exata, habilitação e acesso à fila; conta valida idioma e fuso do legado",async()=>{
+  const lib=load("lib/atendimento-conta.ts"), ex="https://app.example",rota=ex+"/painel";
+  assert.equal(lib.contaValida("pt-BR","America/Manaus"),true);assert.equal(lib.contaValida("es","Outro"),false);
+  for(const [url,origem] of [[rota,"https://outro.example"],["http://app.example/a","http://app.example"],[site+"/perfil",site],[ex+"/?token=abc",ex],["https://localhost/p","https://localhost"],["https://teste.local/a","https://teste.local"],["https://user:senha@app.example/",ex]])assert.equal(lib.destinoAppPainel(url,origem,site),null,url);
+  const conv=id(), app=id();let permitida=false;
+  const tab={atendimento_conversas:[{id:conv}],atendimento_apps_painel:[{id:app,ativo:true,origem:ex,endereco:rota}]}, db=mockDb(tab);
+  const api=load("app/api/admin/atendimento/[id]/apps/[app]/route.ts",{"@/lib/atendimento":{atorAtendimento:async()=>({ehArini:true}),papelAtendimento:async()=>"recepcao",podeVer:()=>permitida},"@/lib/atendimento-conta":lib,"@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/compartilhar":{urlDoSite:()=>site}});
+  const ler=()=>api.GET(new Request(site),{params:{id:conv,app}});
+  assert.equal((await ler()).status,403);permitida=true;const res=await ler();
+  assert.equal(res.status,200);const html=await res.text();assert.ok(html.includes(rota));assert.ok(!html.includes(conv));assert.match(html,/sandbox="allow-scripts"/);assert.ok(!html.includes("allow-same-origin"));
+  assert.match(res.headers.get("Content-Security-Policy"),/frame-src https:\/\/app\.example;/);
+  tab.atendimento_apps_painel[0].ativo=false;assert.equal((await ler()).status,404);
 });

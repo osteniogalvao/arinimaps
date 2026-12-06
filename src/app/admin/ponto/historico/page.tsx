@@ -27,6 +27,7 @@ export default async function HistoricoPonto({searchParams}: PageProps<"/admin/p
   return <div className="max-w-5xl space-y-5">
     <CabecalhoPagina eyebrow="Ponto" titulo="Histórico da Arini Negócios" subtitulo="Marcações registradas no sistema anterior, apresentadas no horário de São Paulo."
       acoes={<Link href="/admin/ponto" className="btn-contorno px-4 py-2">Meu ponto</Link>}/>
+    {usuario.role==="admin_central"&&<Link href="/admin/equipe/identidades" className="text-sm text-verde underline">Gerenciar vínculos de identidade da equipe</Link>}
     {!pessoas.data.length ? <p>Nenhum histórico disponível para o seu acesso.</p> : <>
       <form className="flex flex-wrap items-end gap-3" method="get">
         <label>Pessoa<select name="titular" className={CAMPO_COMPACTO + " block"} defaultValue={selecionada && chave(selecionada)}>

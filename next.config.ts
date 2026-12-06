@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
-import { caminhosDoCrm } from "./src/lib/crm-redirecionamentos";
+import { caminhosDoCrm, caminhosDoAtendimentoAnterior } from "./src/lib/crm-redirecionamentos";
 
 const nextConfig: NextConfig = {
   async redirects() {
-    return caminhosDoCrm.map(([source, destination]) => ({ source, destination, permanent: false }));
+    return [...caminhosDoCrm, ...caminhosDoAtendimentoAnterior].map(([source, destination]) => ({ source, destination, permanent: false }));
   },
   experimental: {
     /**

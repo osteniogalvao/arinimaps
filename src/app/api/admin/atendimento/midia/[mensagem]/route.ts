@@ -29,7 +29,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
   if (!a?.ehArini) return NextResponse.json({ error: "Restrito à equipe." }, { status: 403 });
   if (!UUID.test(mensagem)) return NextResponse.json({ error: "Mensagem inválida." }, { status: 404 });
   const admin = supabaseAdmin();
-  const { data: m } = await admin.from("whatsapp_mensagens").select("wa_id, tipo, direcao, conversa_id, canal, status").eq("id", mensagem).maybeSingle();
+  const { data: m } = await admin.from("atendimento_historico_mensagens").select("wa_id, telefone, tipo, direcao, conversa_id, canal, status, origem_dispositivo, instancia_dispositivo, copia_dispositivo_id").eq("id", mensagem).maybeSingle();
   if (!m?.conversa_id || ["apagada","deleted"].includes(m.status) || !["entrada", "saida"].includes(m.direcao) || !TIPOS_MIDIA.includes(m.tipo) || (m.canal && m.canal !== "whatsapp")) {
     return NextResponse.json({ error: "Sem mídia." }, { status: 404 });
   }
@@ -39,14 +39,15 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
   }
   // A cópia privada usa o UUID local, inclusive nas mensagens importadas sem ID do WhatsApp.
   let f = await lerMidiaGuardada(mensagem).catch(() => null);
+  if (!f && m.copia_dispositivo_id && m.copia_dispositivo_id !== mensagem) f = await lerMidiaGuardada(m.copia_dispositivo_id).catch(() => null);
   if (!f) {
-    if (!m.wa_id || !ID_EVOLUTION.test(m.wa_id) || provedorWhatsapp() !== "evolution") {
+    if (!m.wa_id || !ID_EVOLUTION.test(m.wa_id) || (!m.wa_id.startsWith("waL:") && (provedorWhatsapp() !== "evolution" || (m.origem_dispositivo && m.instancia_dispositivo !== process.env.EVOLUTION_INSTANCE)))) {
       const error = "Este anexo não está disponível no histórico desta conversa.";
       const options = { status: 404, headers: { "Cache-Control": "private, no-store", Vary: "Accept" } };
       if (request.headers.get("accept")?.includes("text/html")) return new Response(error, options);
       return NextResponse.json({ error }, options);
     }
-    f = await guardarMidiaRecebida(mensagem, m.wa_id);
+    f = await guardarMidiaRecebida(m.copia_dispositivo_id || mensagem, m.wa_id, m.instancia_dispositivo || undefined, m.copia_dispositivo_id ? m.telefone : undefined);
     if (!f) return NextResponse.json({ error: "Não foi possível buscar o arquivo no WhatsApp." }, { status: 502 });
   }
   const exibe = EXIBIVEL.test(f.mimetype);

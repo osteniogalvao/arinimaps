@@ -14,6 +14,7 @@ export default async function Canais({searchParams}:{searchParams:Promise<{tipo?
   const site=await supabaseAdmin().from("settings").select("valor").eq("chave","atendimento_chat_site").maybeSingle();
   const opcoes=[
     {id:"whatsapp",nome:"WhatsApp",estado:provedorWhatsapp()?"Provedor configurado":"Aguardando configuração",explica:"Confira o provedor da empresa, abra a conexão e leia o QR quando usar a Evolution.",href:"/admin/comercial/whatsapp/conexao",acao:"Abrir conexão e pareamento"},
+    ...(publico?[{id:"linhas",nome:"Outras linhas do WhatsApp",estado:"Cadastro por linha",explica:"Confira as instâncias e os provedores associados a cada linha.",href:"/admin/atendimento/configurar/linhas-whatsapp",acao:"Gerenciar linhas"}]:[]),
     {id:"chat",nome:"Chat do site",estado:site.error?"Estado indisponível":site.data?.valor===true?"Ativo":"Desativado",explica:"Ative o atendimento no site da empresa.",href:"/admin/atendimento/configurar#canais",acao:"Configurar chat do site"},
     {id:"widget",nome:"Chat em outro site",estado:"Instalação por domínio",explica:"Cadastre a origem HTTPS autorizada e copie o código da instalação.",href:"/admin/atendimento/configurar#widgets",acao:"Gerenciar instalações"},
     {id:"redes",nome:"Instagram e Messenger",estado:mensagensSociaisConfiguradas()?"Credenciais presentes":"Aguardando credenciais",explica:"O administrador da Página vincula os ativos na Meta e habilita o webhook. A chave é provisionada no servidor.",href:"/admin/atendimento/configurar#canais",acao:"Conferir canais sociais"},

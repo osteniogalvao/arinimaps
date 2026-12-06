@@ -3,7 +3,8 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { exigirEquipe } from "@/lib/setores-servidor";
 import { setorPorId } from "@/lib/setores";
 import { formatBRL, STATUS_LABEL } from "@/lib/format";
-import { menuCrm } from "@/lib/paineis";
+import { atorAtendimento } from "@/lib/atendimento";
+import { SETORES_CATALOGO } from "@/lib/crm2/acesso-captacao";
 import { contar, Indicadores, Secao } from "@/components/admin/Painel";
 import { CabecalhoPagina } from "@/components/ui/Pagina";
 import { lerEmLotes } from "@/lib/supabase/lotes";
@@ -17,15 +18,15 @@ import type { SetorId } from "@/lib/setores";
 /**
  * Abas por setor no topo, como no Dashboard do antigo ("Todos os setores, Captação,
  * Marketing, Jurídico, Financeiro, Recepção / Leads"). Cada aba filtra os números e
- * mostra o que está esperando aquele setor. Só a Diretoria e Operações filtram (igual ao antigo).
+ * mostra o que está esperando aquele setor.
  */
 const ABAS_SETOR: { id: SetorId | ""; rotulo: string; status?: string[] }[] = [
   { id: "", rotulo: "Todos os setores" },
-  { id: "operacoes", rotulo: "Captação", status: ["rascunho", "pendente", "em_analise", "correcao"] },
+  { id: "captacao", rotulo: "Captação", status: ["rascunho", "pendente", "em_analise", "correcao"] },
   { id: "marketing", rotulo: "Marketing", status: ["em_analise", "aprovado", "publicado"] },
   { id: "juridico", rotulo: "Jurídico", status: ["pendente", "em_analise"] },
   { id: "financeiro", rotulo: "Financeiro", status: ["publicado", "em_negociacao", "vendido"] },
-  { id: "comercial", rotulo: "Recepção / Leads", status: ["publicado", "em_negociacao"] },
+  { id: "recepcao", rotulo: "Recepção / Leads", status: ["publicado", "em_negociacao"] },
 ];
 
 /**
@@ -43,35 +44,45 @@ const ETAPAS = ["rascunho", "pendente", "em_analise", "correcao", "aprovado", "p
 export default async function PainelCrm({ searchParams }: PageProps<"/admin/painel-crm">) {
   const user = await exigirEquipe();
   const sp = await searchParams;
-  const podeFiltrar = user.setores.includes("diretoria") || user.setores.includes("operacoes");
-  const aba = ABAS_SETOR.find((a) => a.id === sp.setor && podeFiltrar) ?? ABAS_SETOR[0];
-  const fila = aba.id ? await imoveisEsperandoSetor(aba.id) : null;
-  const menu = new Set(menuCrm(user.setores).map((i) => i.href));
-  const pode = (href: string) => (menu.has(href) ? href : undefined);
+  const tem = (...setores: SetorId[]) => setores.some((s) => user.setores.includes(s));
+  const podeFiltrar = tem("diretoria", "operacoes", "administrativo");
+  const solicitado = sp.setor === "operacoes" ? "captacao" : sp.setor === "comercial" ? "recepcao" : sp.setor;
+  const aba = ABAS_SETOR.find((a) => a.id === solicitado && podeFiltrar) ?? ABAS_SETOR[0];
+  const fila = aba.id ? await imoveisEsperandoSetor(aba.id === "captacao" ? "operacoes" : aba.id) : null;
+  const veLeads = tem("comercial", "administrativo", "recepcao");
+  const veAprovacoes = tem("operacoes", "administrativo");
+  const veFinanceiro = tem("financeiro", "administrativo");
+  const consultaCatalogo = tem(...SETORES_CATALOGO);
   const admin = supabaseAdmin();
 
-  const inicioMes = new Date();
-  inicioMes.setDate(1);
-  const mes = inicioMes.toISOString().slice(0, 10);
-  const verMetricas = ["diretoria", "seguranca"].some((s) => user.setores.includes(s as never));
-  const verFechamentos = ["financeiro", "comercial", "diretoria"].some((s) => user.setores.includes(s as never));
+  const agora = new Date();
+  const hoje = diaSP(agora);
+  const mes = hoje.slice(0, 7) + "-01";
+  const verMetricas = tem("diretoria", "seguranca");
+  const verFechamentos = tem("financeiro", "comercial", "administrativo");
 
   // Ponto no Dashboard (áudio do Carlos, 28/11/2026: "o ponto não tá aí"): bater o ponto sem procurar no menu
-  const desde = new Date(Date.now() - 36 * 3600_000).toISOString();
+  const desde = new Date(agora.getTime() - 36 * 3600_000).toISOString();
   const pontoHoje = await admin.from("ponto_marcacoes").select("marcado_em").eq("user_id", user.id).gte("marcado_em", desde).order("marcado_em")
-    .then(({ data, error }) => error ? null : (data ?? []).filter((m) => diaSP(m.marcado_em) === diaSP(new Date())));
+    .then(({ data, error }) => error ? null : (data ?? []).filter((m) => diaSP(m.marcado_em) === hoje));
 
-  const [imoveis, leads, analise, marketing, vencidas, porEtapa, vendas] = await Promise.all([
-    contar("properties", (q) => q.eq("demonstracao", false).neq("status", "rascunho")),
+  const [imoveis, leads, analise, marketing, faturasVencidas, despesasVencidas, porEtapa, vendas, acessoCaixa] = await Promise.all([
+    contar("properties", (q) => {
+      const reais = q.eq("demonstracao", false);
+      return (aba.id === "captacao" || aba.id === "marketing") && aba.status
+        ? reais.in("status", aba.status) : reais.neq("status", "rascunho");
+    }),
     contar("oportunidades_oficiais", (q) => q.not("etapa", "in", FECHADAS)),
-    contar("properties", (q) => q.eq("demonstracao", false).in("status", ["pendente", "em_analise"])),
-    contar("properties", (q) => q.eq("marketing_status", "aguardando_aprovacao")),
+    aba.id === "marketing" ? 0 : contar("properties", (q) => q.eq("demonstracao", false).in("status", ["pendente", "em_analise"])),
+    aba.id === "captacao" ? 0 : contar("properties", (q) => q.eq("demonstracao", false).eq("marketing_status", "aguardando_aprovacao")),
     user.setores.includes("financeiro") ? contar("invoices", (q) => q.eq("status", "vencida")) : 0,
+    veFinanceiro ? contar("despesas", (q) => q.in("status", ["pendente", "aprovada"]).lt("vencimento", hoje)) : 0,
     Promise.all(ETAPAS.map((st) => contar("properties", (q) => q.eq("demonstracao", false).eq("status", st)).then((n) => [st, n] as const))),
     verFechamentos
       ? lerEmLotes<{ valor_final: number }>((de, ate) =>
           admin.from("vendas_oficiais").select("valor_final").gte("data_venda", mes).order("id").range(de, ate))
       : Promise.resolve({ data: [] as { valor_final: number }[], error: null }),
+    atorAtendimento(),
   ]);
 
   const etapas = porEtapa.filter(([st, n]) => n > 0 && (!aba.status || aba.status.includes(st)));
@@ -81,12 +92,12 @@ export default async function PainelCrm({ searchParams }: PageProps<"/admin/pain
     : user.setores.map((s) => setorPorId(s)?.nome ?? s).join(", ") || "sem setor";
 
   const atalhos = [
-    { href: "/painel/novo", rotulo: "Nova captação", ok: !!pode("/admin/imoveis") },
-    { href: "/admin/funil", rotulo: "Funil de leads", ok: !!pode("/admin/funil") },
-    { href: "/admin/aprovacoes", rotulo: "Inbox de aprovações", ok: !!pode("/admin/aprovacoes") },
-    { href: "/admin/financeiro", rotulo: "Financeiro empresarial", ok: !!pode("/admin/financeiro") },
-    { href: "/admin/consulta-imoveis", rotulo: "Consultar imóveis", ok: !!pode("/admin/consulta-imoveis") },
-    { href: "/admin/atendimento", rotulo: "Atendimento", ok: true },
+    { href: "/admin/captacao/novo", rotulo: "Nova captação", ok: user.equipe_acesso !== "leitura" && tem("operacoes", "comercial", "administrativo", "captacao") },
+    { href: "/admin/leads/quadro", rotulo: "Funil de leads", ok: veLeads },
+    { href: "/admin/aprovacoes/imoveis", rotulo: "Aprovações de imóveis", ok: veAprovacoes },
+    { href: "/admin/financeiro/empresarial", rotulo: "Financeiro empresarial", ok: veFinanceiro },
+    { href: "/admin/consulta-imoveis/catalogo", rotulo: "Consultar imóveis", ok: consultaCatalogo },
+    { href: "/admin/atendimento", rotulo: "Atendimento", ok: !!acessoCaixa },
   ].filter((a) => a.ok);
 
   return (
@@ -113,7 +124,7 @@ export default async function PainelCrm({ searchParams }: PageProps<"/admin/pain
             <ul className="cartao divide-y divide-linha overflow-hidden">
               {fila.slice(0, 10).map((i) => (
                 <li key={i.id}>
-                  <Link href={`/admin/imoveis/${i.id}${aba.id === "juridico" ? "#documentos" : aba.id === "marketing" ? "#divulgacao" : "#decisao"}`}
+                  <Link href={tem("operacoes") ? `/admin/imoveis/${i.id}${aba.id === "juridico" ? "#documentos" : aba.id === "marketing" ? "#divulgacao" : "#decisao"}` : `/admin/captacao/${i.id}`}
                     className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 hover:bg-superficie-2">
                     <span className="min-w-0 flex-1 truncate font-medium text-texto">{i.titulo}</span>
                     <span className="text-xs text-texto-2">{i.codigo}</span>
@@ -140,12 +151,13 @@ export default async function PainelCrm({ searchParams }: PageProps<"/admin/pain
       <Indicadores itens={[
         // "Imóveis" contava todos os cadastrados (41) e abria a Consulta, que só lista os disponíveis (4):
         // o Carlos entendeu que eram 41 para aprovar (vídeo de 02/12/2026). Agora o rótulo diz o que é e abre a lista completa.
-        { rotulo: "Imóveis cadastrados", valor: imoveis, icone: Building2, href: pode("/admin/imoveis") ?? pode("/admin/consulta-imoveis"),
-          nota: `${porEtapa.filter(([st]) => ["aprovado", "publicado", "em_negociacao"].includes(st)).reduce((n, [, q]) => n + q, 0)} disponíveis para venda` },
-        { rotulo: "Leads ativos", valor: leads, icone: Users, href: pode("/admin/leads") },
+        { rotulo: "Imóveis cadastrados", valor: imoveis, icone: Building2, href: tem("operacoes") ? "/admin/imoveis" : tem("administrativo") ? "/admin/captacao" : undefined,
+          nota: `${porEtapa.filter(([st]) => ["aprovado", "publicado", "em_negociacao"].includes(st) && (!(aba.id === "captacao" || aba.id === "marketing") || aba.status?.includes(st))).reduce((n, [, q]) => n + q, 0)} disponíveis para venda` },
+        { rotulo: "Leads ativos", valor: leads, icone: Users, href: veLeads ? "/admin/leads/quadro" : undefined },
         { rotulo: "Aprovações pendentes", valor: analise + marketing, icone: FileCheck2, destaque: analise + marketing > 0,
-          href: pode("/admin/aprovacoes") ?? (user.setores.includes("operacoes") ? "/admin/setor/operacoes#imoveis" : pode("/admin/imoveis")), nota: `${analise} anúncio(s) · ${marketing} no marketing` },
-        ...(user.setores.includes("financeiro") ? [{ rotulo: "Contas vencidas", valor: vencidas, icone: CircleAlert, destaque: vencidas > 0, href: pode("/admin/financeiro") }] : []),
+          href: veAprovacoes ? "/admin/aprovacoes/imoveis" : undefined, nota: `${analise} anúncio(s) · ${marketing} no marketing` },
+        ...(veFinanceiro ? [{ rotulo: "Despesas vencidas", valor: despesasVencidas, icone: CircleAlert, destaque: despesasVencidas > 0, href: "/admin/financeiro/empresarial?despesas=vencidas" }] : []),
+        ...(tem("financeiro") ? [{ rotulo: "Faturas vencidas", valor: faturasVencidas, icone: CircleAlert, destaque: faturasVencidas > 0, href: "/admin/mensalidades" }] : []),
       ]} />
 
       <div className="grid gap-5 lg:grid-cols-2">
@@ -185,7 +197,7 @@ export default async function PainelCrm({ searchParams }: PageProps<"/admin/pain
         </div>
       </Secao>
 
-      {verMetricas && <MetricasSistema agora={Date.now()} />}
+      {verMetricas && <MetricasSistema agora={agora.getTime()} />}
     </div>
   );
 }

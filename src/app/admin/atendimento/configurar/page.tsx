@@ -60,6 +60,8 @@ export default async function ConfigurarAtendimento() {
       <Link className="btn-contorno inline-block px-4 py-2" href="/admin/atendimento/filas">Gerenciar equipes, caixas, prazos e atributos</Link>
       {temSetor(a, "diretoria") && <Link className="btn-contorno inline-block px-4 py-2" href="/admin/atendimento/configurar/canais-externos">Configurar e-mail, SMS e API</Link>}
       {a.role==="admin_central" && <a className="text-verde underline" href="/admin/atendimento/integracoes">Bots e webhooks externos</a>}
+      <Link href="/admin/atendimento/perfil#aparencia" className="btn-contorno inline-block px-4 py-2">Aparência da caixa</Link>
+      {temSetor(a,"diretoria")&&<Link href="/admin/atendimento/configurar/apps" className="btn-contorno inline-block px-4 py-2">Apps externos da conversa</Link>}
       <ConfigAtendimento
         podeDelegar={temSetor(a, "diretoria") && !a.somenteLeitura && !delegacoes.error}
         menu={menu}

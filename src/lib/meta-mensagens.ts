@@ -67,6 +67,7 @@ export async function enviarMensagemSocial(telefone: string, texto: string): Pro
  * externo: a mensagem gravada em whatsapp_mensagens é o que o visitante lê.
  */
 export async function enviarPeloCanal(telefone: string, texto: string, canalWhatsapp?: string) {
+  if (telefone.startsWith("wa:")) return (await import("@/lib/whatsapp/linhas")).enviarNaLinha(telefone, texto);
   const canal = canalDoContato(telefone);
   if (canal === "email" || canal === "sms" || canal === "api") return (await import("@/lib/atendimento-canais-externos")).responderCanalExterno(telefone,texto);
   if (canal === "site") return "";
