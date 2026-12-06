@@ -59,7 +59,7 @@ test("Atendimento valida o arquivo antes de encaminhar e preserva documentos avu
   const totalValido = envios.length;
   for (const [bytes, mime, gravado = false] of [
     [ogg, "image/png"], [png, "audio/ogg"], [webmVideo, "audio/webm"], [webmAudio, "video/webm"],
-    [png, "image/png", true], [Buffer.from("arquivo administrativo"), "audio/ogg"],
+    [png, "image/png", true], [Buffer.from("arquivo administrativo"), "audio/ogg"], [png, "text/plain"],
   ]) {
     const res = await rota.POST(requisicaoArquivo(bytes, mime, gravado), { params: { id } });
     assert.equal(res.status, 400);

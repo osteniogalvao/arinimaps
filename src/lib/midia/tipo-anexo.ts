@@ -82,6 +82,13 @@ function faixaMp4(b: Buffer): "audio" | "video" | null {
 
 function tipoDoConteudo(b: Buffer): string | null {
   const tipo = tipoReal(b.subarray(0, 4096));
+  // AVIF pode declarar mif1 como marca principal e avif/avis nas marcas compatíveis.
+  if (tipo === "heic" && b.length >= 20 && ["mif1", "msf1"].includes(b.toString("ascii", 8, 12))) {
+    const fim = Math.min(b.readUInt32BE(0), b.length, 4096);
+    for (let pos = 16; pos + 4 <= fim; pos += 4) {
+      if (["avif", "avis"].includes(b.toString("ascii", pos, pos + 4))) return "image/avif";
+    }
+  }
   if (tipo === "webm") {
     const faixa = faixaWebm(b);
     return faixa && faixa + "/webm";
@@ -128,6 +135,8 @@ export function conferirTipoAnexo(bytes: Buffer, declarado: string, gravacao = f
   if (/^(?:image|audio|video)\//.test(mime) && tipoDoConteudo(bytes)) return null;
   // Nomes e MIME de documentos Office são úteis ao provedor. Esses tipos sempre são baixados como anexo.
   if (mime === "text/plain" || /^application\/(?:msword|vnd\.(?:ms-|openxmlformats-officedocument\.|oasis\.opendocument\.))/.test(mime)) {
+    const real = tipoDoConteudo(bytes);
+    if (real && midias.has(real)) return null;
     return { tipo: "document", mime };
   }
   return binario;
