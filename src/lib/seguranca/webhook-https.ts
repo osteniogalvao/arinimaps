@@ -44,3 +44,27 @@ export async function enviarWebhookHttps(url: string, corpo: string, cabecalhos:
     req.end(bytes);
   });
 }
+
+/** Material de um fornecedor autenticado. Limita o download e não segue redirecionamentos. */
+export async function lerArquivoWebhookHttps(url:string){
+  const u=destinoWebhook(url);
+  const ips=await new Resolver({timeout:2500,tries:2}).resolve4(u.hostname);
+  if(!ips.length||ips.some(ip=>!enderecoPublicoWebhook(ip)))throw new Error("Origem do arquivo indisponível.");
+  const max=16*1024*1024;
+  return new Promise<{dados:Buffer; mime:string}>((resolve,reject)=>{
+    const req=request({method:"GET",hostname:ips[0],servername:u.hostname,family:4,agent:false,port:443,
+      rejectUnauthorized:true,checkServerIdentity:(_host,cert)=>checkServerIdentity(u.hostname,cert),
+      path:u.pathname+u.search,headers:{host:u.host},signal:AbortSignal.timeout(15000)},res=>{
+      const partes:Buffer[]=[];let total=0;
+      const mime=String(res.headers["content-type"]??"").split(";")[0].trim().toLowerCase();
+      const tipos=["image/jpeg","image/png","image/webp","audio/ogg","audio/mpeg","audio/mp4","audio/aac","audio/wav","video/mp4","application/pdf"];
+      if(res.statusCode!==200 || Number(res.headers["content-length"])>max || !tipos.includes(mime)){
+        res.destroy();reject(new Error("Arquivo indisponível, tipo ou tamanho inválido."));return;
+      }
+      res.on("data",(parte:Buffer)=>{total+=parte.length;if(total>max){res.destroy();reject(new Error("Arquivo excede 16 MB."));}else partes.push(parte);});
+      res.once("error",()=>reject(new Error("Falha ao baixar o arquivo.")));
+      res.once("end",()=>total?resolve({dados:Buffer.concat(partes),mime}):reject(new Error("Arquivo vazio.")));
+    });
+    req.once("error",()=>reject(new Error("Falha ao baixar o arquivo.")));req.end();
+  });
+}

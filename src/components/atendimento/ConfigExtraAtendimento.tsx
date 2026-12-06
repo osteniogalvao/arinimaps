@@ -62,7 +62,7 @@ export default function ConfigExtraAtendimento({ autoResolverDias, etiquetas, li
       </section>
 
       <section className="cartao space-y-3 p-5">
-        <h2 className="text-lg font-semibold">Etiquetas</h2>
+        <h2 id="etiquetas" className="text-lg font-semibold">Etiquetas</h2>
         <p className="text-sm text-texto-2">Catálogo com cor. Elas aparecem para escolher na conversa e no filtro da lista; ainda dá para digitar uma etiqueta nova na conversa.</p>
         <ul className="flex flex-wrap gap-2">
           {(etiquetas ?? []).map((e) => (

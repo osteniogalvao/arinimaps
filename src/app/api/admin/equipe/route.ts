@@ -77,11 +77,11 @@ async function linkDeAcesso(request: Request, email: string) {
 
 async function enviarConvite(email: string, nome: string, setores: SetorId[], link: string) {
   const nomes = setores.map((s) => setorPorId(s)?.nome).filter(Boolean).join(", ");
-  await sendEmail(email, "Seu acesso à Central ARINI",
+  return sendEmail(email, "Seu acesso à Central ARINI",
     `Olá, ${nome}.\n\nVocê foi adicionado à equipe da ARINI (${nomes}).\n\n` +
     "Abra o link abaixo para criar a sua senha. Ele vale por 1 hora e só funciona uma vez; " +
     "se vencer, peça um novo ao gestor do setor:\n\n" + link + "\n\n" +
-    "Depois, entre sempre pelo site com o seu e-mail e a senha que você criou.").catch(() => undefined);
+    "Depois, entre sempre pelo site com o seu e-mail e a senha que você criou.").catch(() => false);
 }
 
 export async function POST(request: Request) {
@@ -206,8 +206,9 @@ export async function POST(request: Request) {
           return NextResponse.json({ ok: true, user_id: data.user.id, aviso, entrar: `${site}/entrar?email=${encodeURIComponent(email)}` });
         }
         const link = await linkDeAcesso(request, email);
-        await enviarConvite(email, nome, setores, link);
-        return NextResponse.json({ ok: true, user_id: data.user.id, link, aviso });
+        const emailAceito = await enviarConvite(email, nome, setores, link);
+        if (!emailAceito) aviso = [aviso, "O acesso foi criado. O provedor de e-mail não confirmou o envio. Use o link gerado para entregar o convite diretamente à pessoa."].filter(Boolean).join(" ");
+        return NextResponse.json({ ok: true, user_id: data.user.id, link, aviso, email_aceito: emailAceito });
       }
       // link novo de acesso para quem já está num setor que o ator gere
       case "link": {

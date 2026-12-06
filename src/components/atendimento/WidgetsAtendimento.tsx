@@ -28,7 +28,7 @@ function Formulario({widget}:{widget?:Widget}){
   </form>;
 }
 export function WidgetsAtendimento({widgets,editar}:{widgets:Widget[];editar:boolean}){
-  return <section className="cartao space-y-3 p-5"><h2 className="text-xl font-semibold">Chat em sites externos</h2>
+  return <section id="widgets" className="cartao space-y-3 p-5"><h2 className="text-xl font-semibold">Chat em sites externos</h2>
     {widgets.map(w=><details key={w.id}><summary className="cursor-pointer font-semibold">{w.titulo} · {w.ativo?"ativo":"inativo"}</summary>
       <p className="mt-3 text-sm">Cole esta tag no site autorizado.</p><TagWidget token={w.token}/>
       {editar&&<Formulario key={w.updated_at} widget={w}/>}</details>)}

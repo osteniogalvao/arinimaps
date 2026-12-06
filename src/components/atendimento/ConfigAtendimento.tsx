@@ -153,7 +153,7 @@ export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, pra
       </section>
 
       <section className="cartao space-y-3 p-5">
-        <h2 className="text-lg font-semibold">Respostas prontas</h2>
+        <h2 id="respostas" className="text-lg font-semibold">Respostas prontas</h2>
         <p className="text-sm text-texto-2">No campo de resposta, digite <strong>/</strong> e o atalho.</p>
         <ul className="divide-y divide-linha">
           {respostas.map((r) => (
@@ -180,7 +180,7 @@ export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, pra
       </section>
 
       <section className="cartao space-y-3 p-5">
-        <h2 className="text-lg font-semibold">Horário e prazo por setor</h2>
+        <h2 id="expediente" className="text-lg font-semibold">Horário e prazo por setor</h2>
         {horarios === null ? (
           <p className="text-sm text-texto-2">Disponível depois da migration 0171.</p>
         ) : (
@@ -200,7 +200,7 @@ export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, pra
       </section>
 
       <section className="cartao space-y-3 p-5">
-        <h2 className="text-lg font-semibold">Outros canais</h2>
+        <h2 id="canais" className="text-lg font-semibold">Outros canais</h2>
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={chatSite} disabled={ocupado || horarios === null}
             onChange={(e) => salvar({ acao: "chat_site", ativo: e.target.checked }, e.target.checked ? "Chat do site ligado." : "Chat do site desligado.")} />
@@ -218,7 +218,7 @@ export default function ConfigAtendimento({ menu, opcoes, respostas, equipe, pra
       </section>
 
       <section className="cartao space-y-3 p-5">
-        <h2 className="text-lg font-semibold">Quem atende</h2>
+        <h2 id="equipe" className="text-lg font-semibold">Quem atende</h2>
         <p className="text-sm text-texto-2">
           Cada pessoa vê a fila dos setores em que atua (definidos em Equipe e usuários) e o que foi atribuído a ela. A recepção também
           vê a caixa central e faz a triagem. A diretoria vê tudo.

@@ -55,6 +55,38 @@ test("Aluguéis: contrato, parcelas idempotentes, atraso, caixa, repasse e estor
     await q("select fn_alugueis_rotina()");
     assert.equal(Number((await uma("select count(*) n from tarefas_teste")).n),antes);
     assert.ok(antes>0,"rotina gerou lembrete de repasse");
+    // Encerramento e geração inicial pelo banco, com uma falha simulada antes do commit.
+    await q("alter table profiles add column role text, add column ativo boolean default true, add column equipe_acesso text default 'operador', add column setores text[]");
+    const migracaoCiclo=ler("0212_contrato_locacao_parcelas_atomicas.sql");
+    const antesDoLote=await uma("select count(*)::int n from alugueis_parcelas");
+    await q(migracaoCiclo); await q(migracaoCiclo);
+    assert.deepEqual(await uma("select count(*)::int n from alugueis_parcelas"),antesDoLote);
+    const criarAtor=async(setor,acesso="operador")=>(await uma("insert into profiles(user_id,role,setores,equipe_acesso) values(gen_random_uuid(),'analista_arini',array[$1::text],$2) returning user_id",[setor,acesso])).user_id;
+    const locacao=await criarAtor("locacao"), jur=await criarAtor("juridico"), admin=await criarAtor("administrativo"), leitura=await criarAtor("financeiro","leitura");
+    const novo=(await uma(`insert into contratos_locacao(proprietario_nome,inquilino_nome,valor_aluguel,inicio)
+      values('Exemplo','Exemplo',1000,(now() at time zone 'America/Sao_Paulo')::date-60) returning id`)).id;
+    const competencias=()=>q("select id,status from alugueis_parcelas where contrato_id=$1 order by competencia",[novo]).then(r=>r.rows);
+    const parcelas=await competencias(); assert.equal(parcelas.length,2);
+    const acao=(operador,acao,motivo)=>q("select fn_contrato_locacao_acao($1,$2,$3,$4)",[novo,operador,acao,motivo]);
+    for(const perfil of [jur,leitura])await assert.rejects(acao(perfil,"encerrar","Exemplo"),e=>e.code==="42501");
+    await assert.rejects(acao(locacao,"suspender",""),e=>e.code==="22023");
+    await acao(locacao,"suspender","Recesso de teste");
+    await q("delete from alugueis_parcelas where id=$1",[parcelas[1].id]);
+    await acao(admin,"reativar",null);
+    assert.equal((await competencias()).length,2);
+    await q(`create function falhar_cancelamento_teste() returns trigger language plpgsql as $$begin
+      if new.status='cancelado' then raise exception 'falha sintética';end if;return new;end$$;
+      create trigger falhar_cancelamento_teste before update on alugueis_parcelas for each row execute function falhar_cancelamento_teste();`);
+    await assert.rejects(acao(admin,"encerrar","Encerramento de teste"),e=>e.code==="P0001");
+    assert.equal((await uma("select status from contratos_locacao where id=$1",[novo])).status,"ativo");
+    assert.deepEqual((await competencias()).map(p=>p.status),["pendente","pendente"]);
+    await q("drop trigger falhar_cancelamento_teste on alugueis_parcelas");
+    await acao(admin,"encerrar","Encerramento de teste");
+    assert.deepEqual((await competencias()).map(p=>p.status),["pendente","cancelado"]);
+    assert.equal((await uma("select status from contratos_locacao where id=$1",[novo])).status,"encerrado");
+    assert.equal((await uma("select fn_aluguel_gerar_parcela($1,current_date+90) id",[novo])).id,null);
+    await assert.rejects(acao(admin,"reativar",null),e=>e.code==="22023");
+    assert.equal(await saldo(),1000);
   } finally {
     await db.end(); await servidor.query("drop database "+nome+" with (force)"); await servidor.end();
   }

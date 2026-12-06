@@ -5,7 +5,7 @@ import { CAMPO_COMPACTO } from "@/components/admin/estilos";
 
 type Atributo = {id:string;chave:string;nome:string;tipo:string;opcoes:string[];aplica_a:"contato"|"conversa"};
 type Organizacao = {
-  conversa:{fila_equipe_id:string|null;fila_caixa_id:string|null;atributos_conversa:Record<string,unknown>;atributos_contato:Record<string,unknown>};
+  empresas:{id:string;nome:string}[];conversa:{empresa_contato_id:string|null;fila_equipe_id:string|null;fila_caixa_id:string|null;atributos_conversa:Record<string,unknown>;atributos_contato:Record<string,unknown>};
   filas:{id:string;tipo:string;nome:string}[];atributos:Atributo[];edita:boolean;
   sla:{nome:string;primeira_ate:string|null;proxima_ate:string|null;resolucao_ate:string|null}|null;
 };
@@ -34,14 +34,14 @@ export default function OrganizarConversa({id}:{id:string}) {
       setDados(j);
     } catch(e) { setErro(e instanceof Error?e.message:"Falha ao consultar a conversa."); }
   }
-  async function salvar(e:FormEvent<HTMLFormElement>,a?:Atributo) {
+  async function salvar(e:FormEvent<HTMLFormElement>,a?:Atributo,empresa=false) {
     e.preventDefault();
     const f=new FormData(e.currentTarget),valor=f.get("valor");
-    const mud=a?{acao:"valor",atributo:a.id,valor:valor===""?null:a.tipo==="booleano"?valor==="true":a.tipo==="numero"?Number(valor):valor}:
+    const mud=empresa?{acao:"vincular_empresa",empresa:f.get("empresa")||null}:a?{acao:"valor",atributo:a.id,valor:valor===""?null:a.tipo==="booleano"?valor==="true":a.tipo==="numero"?Number(valor):valor}:
       {acao:"organizar",equipe:f.get("equipe")||null,caixa:f.get("caixa")||null};
     setOcupado(true);setErro("");
     try {
-      const r=await fetch("/api/admin/atendimento/filas",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({conversa:id,...mud})});
+      const r=await fetch(empresa?"/api/admin/atendimento/relacionamento":"/api/admin/atendimento/filas",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({conversa:id,...mud})});
       if (!r.ok) throw new Error((await r.json()).error);
       await carregar();router.refresh();
     } catch(e) { setErro(e instanceof Error?e.message:"Falha ao salvar."); }
@@ -58,6 +58,7 @@ export default function OrganizarConversa({id}:{id:string}) {
           </select></label>)}
         {d.edita && <button disabled={ocupado} className="btn-contorno px-3 py-2">Salvar filas</button>}
       </form>
+      <form onSubmit={e=>salvar(e,undefined,true)} className="flex items-end gap-2"><label>Empresa do contato<select className={campo} name="empresa" disabled={!d.edita} defaultValue={d.conversa.empresa_contato_id||""}><option value="">Sem empresa</option>{d.empresas.map(v=><option key={v.id} value={v.id}>{v.nome}</option>)}</select></label>{d.edita&&<button className="btn-contorno px-3 py-2" disabled={ocupado}>Salvar empresa</button>}</form>
       {d.sla && <div><p className="font-semibold">{d.sla.nome}</p>
         {([["Primeira resposta",d.sla.primeira_ate],["Próxima resposta",d.sla.proxima_ate],["Resolução",d.sla.resolucao_ate]] as const).filter(([,v])=>v).map(([k,v])=><p key={k}>{k} até {new Date(v!).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>)}
       </div>}

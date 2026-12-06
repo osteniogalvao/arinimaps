@@ -55,7 +55,10 @@ export async function POST(req:Request,ctx:RouteContext<"/api/admin/atendimento/
     }
     const gravada=await db.from("whatsapp_mensagens").update({...limpar,texto:novo,editada_em:new Date().toISOString()}).eq("id",atual.id).eq("edicao_token",token).eq("texto",atual.texto).select("id").maybeSingle();
     if(gravada.error||!gravada.data)return erro("O provedor aceitou a edição, mas a gravação local precisa de reconciliação.",503);
-    await db.from("atendimento_conversas").update({ultimo_texto:texto.slice(0,300)}).eq("id",id).eq("ultima_mensagem_em",atual.created_at).eq("ultimo_texto",atual.texto.replace(marcaSaida(atual.texto),"").slice(0,300));
+    const ultima=await db.from("whatsapp_mensagens").select("id").eq("conversa_id",id).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(1).maybeSingle();
+    if(ultima.data?.id===atual.id && conv.data.ultima_mensagem_em){
+      await db.from("atendimento_conversas").update({ultimo_texto:texto.slice(0,300)}).eq("id",id).eq("ultima_mensagem_em",conv.data.ultima_mensagem_em).eq("ultimo_texto",atual.texto.replace(marcaSaida(atual.texto),"").slice(0,300));
+    }
   }
   await logAudit({user_id:a.userId,acao:b.tipo==="nota"?"atendimento_nota_editada":"atendimento_saida_editada",entidade:b.tipo==="nota"?"atendimento_eventos":"whatsapp_mensagens",entidade_id:b.registro,dados_depois:{conversa_id:id}});
   return Response.json({ok:true});

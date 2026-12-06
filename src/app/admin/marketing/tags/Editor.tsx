@@ -126,7 +126,7 @@ export default function Editor({ tags }: { tags: TagMarketing[] }) {
       <div className="cartao flex gap-3 p-5 text-sm leading-relaxed text-texto-2">
         <ShieldCheck className="mt-0.5 size-5 shrink-0 text-verde" />
         <p>
-          Os códigos carregam nas páginas do site e na área do cliente, nunca no painel da equipe (/admin). Só cole código
+          Os pixels carregam em um documento isolado das páginas públicas da vitrine, para visitantes sem sessão. A URL pública segue no evento page_view. Widgets visíveis ou ferramentas que dependem dos cookies ou do HTML principal exigem integração própria. Só cole código
           vindo da própria ferramenta (Google, Meta, TikTok…): ele roda no navegador de todos os visitantes. Cada mudança fica
           registrada na auditoria. Para verificar domínio (Google, Meta), prefira a verificação por DNS.
         </p>
@@ -198,7 +198,7 @@ export default function Editor({ tags }: { tags: TagMarketing[] }) {
           <input value={teste} onChange={(e) => setTeste(e.target.value)} className={CAMPO + " font-mono"} aria-label="Endereço para testar" />
           <p className="text-sm">
             {caminhoProibido(caminhoTeste)
-              ? "O painel da equipe e as APIs nunca recebem códigos."
+              ? "O endereço está fora da vitrine pública de medição."
               : noTeste.length
                 ? <>Carregam aqui: <strong>{noTeste.map((t) => t.nome).join(", ")}</strong></>
                 : "Nenhum código ativo carrega neste endereço."}

@@ -1,3 +1,4 @@
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { acessoAtendimento } from "@/lib/atendimento-acesso";
 import { PERFIL_LABEL, SETORES_ATENDIMENTO, nomeSetor } from "@/lib/atendimento-rotulos";
 import CampanhasAtendimento from "@/components/atendimento/CampanhasAtendimento";
@@ -11,7 +12,8 @@ const PERFIS = Object.entries(PERFIL_LABEL)
 
 /** Campanhas do atendimento (0182), no lugar das Campanhas do CRM da Arini Negócios. */
 export default async function Campanhas() {
-  const { triagem, diretoria } = await acessoAtendimento();
+  await acessoAtendimento();
+  const {data:caixas}=await supabaseAdmin().from("atendimento_filas").select("id,nome").eq("tipo","caixa").eq("ativo",true).order("nome");
   return (
     <div className="space-y-4">
       <div>
@@ -21,7 +23,7 @@ export default async function Campanhas() {
           As respostas caem no Atendimento como qualquer conversa.
         </p>
       </div>
-      <CampanhasAtendimento setores={SETORES_ATENDIMENTO.map((s) => ({ id: s, nome: nomeSetor(s) }))} perfis={PERFIS} />
+      <CampanhasAtendimento caixas={caixas??[]} setores={SETORES_ATENDIMENTO.map((s) => ({ id: s, nome: nomeSetor(s) }))} perfis={PERFIS} />
     </div>
   );
 }

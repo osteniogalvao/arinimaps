@@ -30,7 +30,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
   if (!UUID.test(mensagem)) return NextResponse.json({ error: "Mensagem inválida." }, { status: 404 });
   const admin = supabaseAdmin();
   const { data: m } = await admin.from("whatsapp_mensagens").select("wa_id, tipo, direcao, conversa_id, canal, status").eq("id", mensagem).maybeSingle();
-  if (!m?.conversa_id || m.status === "apagada" || !["entrada", "saida"].includes(m.direcao) || !TIPOS_MIDIA.includes(m.tipo) || (m.canal && m.canal !== "whatsapp")) {
+  if (!m?.conversa_id || ["apagada","deleted"].includes(m.status) || !["entrada", "saida"].includes(m.direcao) || !TIPOS_MIDIA.includes(m.tipo) || (m.canal && m.canal !== "whatsapp")) {
     return NextResponse.json({ error: "Sem mídia." }, { status: 404 });
   }
   const { data: c } = await admin.from("atendimento_conversas").select("setor, responsavel, fila_equipe_id, fila_caixa_id").eq("id", m.conversa_id).maybeSingle();

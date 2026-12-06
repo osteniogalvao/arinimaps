@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlarmClock, AlarmClockOff, ArrowLeft, Ban, Bell, BellOff, Check, ChevronRight, Hand, Lock, Mail, Mic, PanelRight, Paperclip, Search, Send, Smile, Sparkles, Square, Trash2, Users, X, Zap } from "lucide-react";
+import { EnviarModeloAtendimento } from "@/components/atendimento/ModelosMetaAtendimento";
 import { marcaSaida, permiteEditarSaida } from "@/lib/atendimento-edicao";
 import type { Macro } from "@/lib/atendimento-macros";
 import { CAMPO_COMPACTO } from "@/components/admin/estilos";
@@ -17,6 +19,7 @@ type Pessoa = { user_id: string; nome: string; setores: string[] };
 type PaginaMensagens = { mensagens: Msg[]; cursor_anterior: string | null };
 type Dados = PaginaMensagens & {
   conversa: {
+    avatar_em?:string|null;fila_equipe_id?:string|null;fila_caixa_id?:string|null;
     id: string; codigo: string; telefone: string; nome: string | null; perfil_tipo: string | null; setor: string | null; responsavel: string | null;
     status: string; etiquetas: string[]; opportunity_id: string | null; crm_item_id: string | null; created_at: string;
     adiada_ate?: string | null; adiada_em?: string | null; ultima_entrada_em?: string | null;
@@ -30,7 +33,7 @@ type Dados = PaginaMensagens & {
   perfil: { nome: string; role: string; email: string | null } | null;
   pipelines: { id: string; nome: string }[];
   setores: { id: string; nome: string }[];
-  pode: { editar?:boolean; editar_whatsapp?:boolean; triar: boolean; lead: boolean };
+  pode: { modelos_meta?:boolean; editar?:boolean; editar_whatsapp?:boolean; triar: boolean; lead: boolean };
   // 0185 (o que o atendimento da Arini Negócios tinha)
   contato?: { notas: { id: string; texto: string; autor: string | null; created_at: string }[]; bloqueado: { motivo: string | null; created_at: string } | null; recursos0185: boolean };
   atendente?: { disponibilidade: string; assinatura: string | null; assinar: boolean } | null;
@@ -231,7 +234,7 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
         : p.tipo === "nota" ? await agir({ acao: "nota", texto: p.texto })
         : p.tipo === "etiqueta" ? (etiquetasAtuais.includes(p.texto) ? true : await agir({ acao: "etiquetas", etiquetas: (etiquetasAtuais = [...etiquetasAtuais, p.texto]) }))
         : p.tipo === "remover_etiqueta" ? await agir({acao:"etiquetas",etiquetas:(etiquetasAtuais=etiquetasAtuais.filter(e=>e!==p.texto))})
-        : p.tipo === "prioridade" ? await agir({acao:"prioridade",prioridade:p.valor})
+        : p.tipo === "prioridade" ? await agir({acao:"prioridade",valor:p.valor})
         : p.tipo === "atribuir" ? await agir({acao:"transferir",setor:p.setor,responsavel:p.responsavel,motivo:m.nome})
         : p.tipo === "equipe" ? await agir({acao:"organizar",equipe:p.equipe},true)
         : p.tipo === "transferir" ? await agir({ acao: "transferir", setor: p.setor, responsavel: "", motivo: p.motivo || `Macro: ${m.nome}` })
@@ -254,10 +257,13 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
     if (!d) return;
     setOcupado(true); setErro("");
     const f = new FormData();
+    f.append("envio_id", crypto.randomUUID());
     f.append("arquivo", arq, nome);
     if (gravado) f.append("gravado", "1");
     if (!gravado && !nota && texto.trim()) f.append("legenda", texto.trim());
-    const r = await fetch(`/api/admin/atendimento/${id}/arquivo`, { method: "POST", body: f }).catch(() => null);
+    // Um segundo pedido por perda de conexão reutiliza a reserva do mesmo envio.
+    const postar = () => fetch(`/api/admin/atendimento/${id}/arquivo`, { method: "POST", body: f });
+    const r = await postar().catch(() => postar().catch(() => null));
     setOcupado(false);
     const j = await r?.json().catch(() => ({}));
     if (!r?.ok) { setErro(j?.error ?? "Não foi possível enviar o arquivo."); return; }
@@ -287,7 +293,7 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
   if (erroCarga) return <p className="cartao p-5" role="alert">{erroCarga} <Link href={voltar} className="underline">Voltar</Link></p>;
   if (!d) return <p className="cartao p-5 text-texto-2">Carregando a conversa…</p>;
   const c = d.conversa;
-  const naCentral = !c.setor;
+  const naCentral = !c.setor && !c.fila_equipe_id && !c.fila_caixa_id;
   const adiada = !!c.adiada_ate && new Date(c.adiada_ate).getTime() > Date.now()
     && (!c.ultima_entrada_em || !c.adiada_em || c.ultima_entrada_em <= c.adiada_em);
   const pessoasDoDestino = d.equipe.filter((p) => !destino.setor || p.setores.includes(destino.setor));
@@ -307,6 +313,7 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
               <span className="grid size-10 shrink-0 place-items-center rounded-full bg-verde/15 font-semibold text-verde">{(c.nome || "?").trim()[0]?.toUpperCase() ?? "?"}</span>
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 font-semibold text-texto">
+                  {c.avatar_em&&<Image src={`/api/admin/atendimento/${id}/avatar?v=${encodeURIComponent(c.avatar_em)}`} unoptimized alt="" width={36} height={36} className="mr-2 inline-block size-9 rounded-full object-cover"/>}
                   {c.nome || contatoRotulo(c.telefone)}
                   <span className={"rounded-full px-2 py-0.5 text-[11px] font-semibold " + (c.status === "resolvida" ? "bg-superficie-2 text-texto-2" : c.status === "pendente" ? "bg-ouro/15 text-ouro" : "bg-verde/15 text-verde")}>{STATUS_LABEL[c.status] ?? c.status}</span>
                 </p>
@@ -507,6 +514,13 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
             </div>
           </div>
         )}
+      {d.pode.editar_whatsapp&&<button type="button" className="text-xs text-verde underline" disabled={ocupado} onClick={async()=>{
+          setOcupado(true);setErro("");
+          try{const r=await fetch(`/api/admin/atendimento/${id}/avatar`,{method:"POST"});const j=await r.json();if(!r.ok)throw Error(j.error);
+            if(j.resultado==="indisponivel")setErro("A foto não está disponível na conta do contato.");
+            else if(j.resultado==="recente")setErro("A foto foi consultada recentemente.");else await carregar();}
+          catch(e){setErro(e instanceof Error?e.message:"Falha ao consultar a foto.");}finally{setOcupado(false);}
+        }}>Atualizar foto do WhatsApp</button>}
       </header>
 
       {/* mensagens + histórico */}
@@ -574,6 +588,7 @@ export default function ConversaAtendimento({ id, voltar }: { id: string; voltar
       </div>
 
       {/* resposta */}
+      {d.pode.modelos_meta && <div className="border-t border-linha px-4 py-2"><EnviarModeloAtendimento key={c.id} conversa={c.id} enviado={carregar}/></div>}
       <form className="relative space-y-2 border-t border-linha p-3" onSubmit={async (e) => {
         e.preventDefault();
         if (!texto.trim()) return;

@@ -81,3 +81,90 @@ test("Edição preserva autoria, fila, nota e confirmação do provedor para o m
   recusar=false;assert.equal((await enviar()).status,200);assert.equal(enviado.texto,"*Ana:* Revisado");assert.ok(enviado.editada_em);assert.equal(chamado,2);
   assert.equal((await enviar()).status,409);assert.equal(chamado,2);
 });
+
+test("Modelos da Meta validam parâmetros, aprovação, origem da fila e repetição sem novo envio",async()=>{
+  const modelos=load("lib/atendimento-modelos-meta.ts");
+  const modelo=modelos.lerModeloMeta({id:"123",name:"visita_qa",language:"pt_BR",category:"UTILITY",status:"APPROVED",components:[{type:"HEADER",format:"TEXT",text:"Visita"},{type:"BODY",text:"Olá {{1}}. Visita {{2}}."},{type:"BUTTONS",buttons:[{type:"URL",url:"https://example.invalid/{{1}}"}]}]});
+  assert.equal(modelo.campos.length,3);
+  const dados=modelos.preencherModelo(modelo,["Pessoa","amanhã","abc"]);
+  assert.equal(dados.componentes[1].sub_type,"url");assert.equal(dados.texto,"Visita\nOlá Pessoa. Visita amanhã.");
+  assert.equal(modelos.preencherModelo({...modelo,status:"PENDING"},["A","B","C"]),null);
+  const nomeado=modelos.lerModeloMeta({id:"124",name:"qa",language:"pt_BR",status:"APPROVED",parameter_format:"NAMED",components:[{type:"HEADER",format:"IMAGE"},{type:"BODY",text:"Olá {{nome}}"}]});
+  const vars=modelos.preencherModelo(nomeado,["12345","Pessoa"]);assert.deepEqual(vars.componentes[0].parameters[0],{type:"image",image:{id:"12345"}});assert.equal(vars.componentes[1].parameters[0].parameter_name,"nome");
+  assert.equal(modelos.preencherModelo(nomeado,["https://example.invalid/img","Pessoa"]),null);
+  const c=id(),u=id(),pedido=id(),ts={atendimento_conversas:[{id:c,telefone:"551199990000",setor:"comercial"}],atendimento_catalogo_meta:[{conta:"123",modelos:[modelo]}],atendimento_envios_modelo:[],atendimento_bloqueados:[]};
+  let vezes=0,visivel=true,status="PENDING",incerto=false;const db=mockDb(ts);
+  db.rpc=async(_f,{p_pedido})=>{const r=ts.atendimento_envios_modelo.find(e=>e.id===p_pedido);r.situacao="confirmado";return {error:null}};
+  class MetaErro extends Error {entregaIncerta=true;}
+  const api=load("app/api/admin/atendimento/[id]/modelos-meta/route.ts",{"node:crypto":{createHash},"@/lib/atendimento":{atorAtendimento:async()=>({userId:u,ehArini:true}),papelAtendimento:async()=>"atendente",podeTriar:()=>false,podeVer:()=>visivel},
+    "@/lib/atendimento-modelos-meta-servidor":{contaCatalogoMeta:()=>"123",verificarModeloMeta:async()=>({...modelo,status})},"@/lib/atendimento-modelos-meta":modelos,"@/lib/meta":{MetaErro,enviarModeloWhatsapp:async(_n,_v,_m,_i,comp)=>{vezes++;assert.equal(comp.length,2);if(incerto)throw new MetaErro();return "qa-confirmado"}},
+    "@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/seguranca/origem":{conferirOrigem:()=>({ok:true})},"@/lib/seguranca/json-limitado":corpo,"@/lib/seguranca/limite":{limitar:async()=>({permitido:true})}});
+  const ctx={params:Promise.resolve({id:c})};const enviar=(key)=>api.POST(new Request(site,{method:"POST",body:JSON.stringify({pedido:key,modelo:"123",valores:["Pessoa","amanhã","abc"]})}),ctx);
+  visivel=false;assert.equal((await enviar(pedido)).status,403);visivel=true;
+  assert.equal((await enviar(pedido)).status,409);assert.equal(vezes,0);
+  status="APPROVED";assert.equal((await enviar(pedido)).status,200);assert.equal((await enviar(pedido)).status,200);assert.equal(vezes,1);
+  const segundo=id();incerto=true;assert.equal((await enviar(segundo)).status,503);assert.equal((await enviar(segundo)).status,409);assert.equal(vezes,2);
+});
+
+test("Catálogo consulta as páginas na Graph configurada e preserva definições com variáveis", async()=>{
+  const modelos=load("lib/atendimento-modelos-meta.ts");
+  const original=globalThis.fetch, env=process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+  process.env.WHATSAPP_BUSINESS_ACCOUNT_ID="123";
+  const urls=[];
+  try{
+    globalThis.fetch=async u=>{
+      const url=new URL(u);urls.push(url);
+      const pag=url.searchParams.has("after");
+      return Response.json({data:[{id:pag?"22":"11",name:"qa",status:pag?"PENDING":"APPROVED",language:"pt_BR",components:[{type:"BODY",text:"Olá"}]}],
+        ...(pag?{}:{paging:{next:"https://fora.example/pagina",cursors:{after:"cursor-servidor"}}})});
+    };
+    const serv=load("lib/atendimento-modelos-meta-servidor.ts",{"server-only":{},"@/lib/meta":{GRAPH:"https://graph.example/v23.0",MetaErro:class extends Error{},provedorWhatsapp:()=>"meta"},"@/lib/atendimento-modelos-meta":modelos});
+    const lista=await serv.catalogoModelosMeta("123");
+    assert.deepEqual(lista.map(v=>v.status),["APPROVED","PENDING"]);
+    assert.equal(urls[1].hostname,"graph.example");assert.equal(urls[1].searchParams.get("after"),"cursor-servidor");
+  }finally{globalThis.fetch=original;if(env===undefined)delete process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;else process.env.WHATSAPP_BUSINESS_ACCOUNT_ID=env;}
+});
+
+test("Preferências, satisfação e passos validam tipos e a edição é sempre da própria conta",async()=>{
+  const prefs=load("lib/atendimento-preferencias.ts");
+  assert.equal(prefs.passoValido("canal"),true);assert.equal(prefs.passoValido("erro"),false);
+  assert.equal(prefs.preferenciasValidas({acao:"avisos",som:"sim",desktop:false}),null);
+  assert.equal(prefs.textoConvitePesquisa(" Minha pesquisa ",new URL("https://teste.example/avaliar#abc")),"Minha pesquisa\nhttps://teste.example/avaliar#abc");
+  let ator={ehArini:true,userId:id(),somenteLeitura:false}, salvo=null;
+  const api=load("app/api/admin/atendimento/perfil/route.ts",{"next/server":{NextResponse:Response},"@/lib/atendimento":{atorAtendimento:async()=>ator},
+    "@/lib/atendimento-preferencias":prefs,"@/lib/seguranca/origem":{conferirOrigem:r=>({ok:r.headers.get("origin")===site})},"@/lib/seguranca/json-limitado":corpo,
+    "@/lib/supabase/admin":{supabaseAdmin:()=>({from:()=>({upsert:async(d)=>{salvo=d;return {error:null};}})})}});
+  const enviar=(b,origin=site)=>api.POST(new Request(site+"/perfil",{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify(b)}));
+  const dados={acao:"avisos",user_id:id(),som:null,desktop:true};
+  assert.equal((await enviar(dados,outro)).status,403);assert.equal(salvo,null);
+  assert.equal((await enviar(dados)).status,200);assert.equal(salvo.user_id,ator.userId);assert.equal(salvo.desktop_alerta,true);
+  ator.somenteLeitura=true;assert.equal((await enviar(dados)).status,403);
+});
+
+test("Marketing só serve a vitrine sem sessão e os códigos ficam em documento isolado",async()=>{
+  const lib=load("lib/tags-marketing.ts"), tag={todas_paginas:true,paginas:[],excluir:[],codigo:'<script>window.qa=true;</script>',posicao:"body_fim"};
+  const api=load("app/api/marketing/pixels/route.ts",{"@/lib/tags-marketing":lib,"@/lib/tags-marketing-servidor":{tagsMarketingAtivas:async()=>[tag]},"@/lib/compartilhar":{urlDoSite:()=>site}});
+  const pegar=(p,headers={})=>api.GET(new Request(site+"/api/marketing/pixels?pagina="+encodeURIComponent(p),{headers}));
+  for(const p of ["/conta","/entrar","/admin/atendimento","/crm2","/imovel/a/relatorio","/redefinir-senha","/planos/solicitacoes","/assinar","/avaliar-atendimento"])assert.equal((await pegar(p)).status,404,p);
+  assert.equal((await pegar("/imoveis",{cookie:"sb-ficticio-auth-token.0=fixture"})).status,204);
+  assert.equal((await pegar("/imoveis",{"sec-fetch-dest":"document"})).status,204);
+  const ok=await pegar("/imovel/QA-12/tour",{"sec-fetch-dest":"iframe"});
+  assert.equal(ok.status,200);assert.match(await ok.text(),/window.qa=true/);assert.match(ok.headers.get("Content-Security-Policy"),/sandbox allow-scripts;/);assert.doesNotMatch(ok.headers.get("Content-Security-Policy"),/allow-same-origin/);
+  const root=readFileSync(new URL("../src/app/layout.tsx",import.meta.url),"utf8"), publico=readFileSync(new URL("../src/app/(public)/layout.tsx",import.meta.url),"utf8");
+  assert.doesNotMatch(root,/TagsMarketing/);assert.match(publico,/<TagsMarketing/);
+});
+
+test("Fichas imobiliárias por origem respeitam as carteiras, papéis e perfis de consulta",async()=>{
+  const original=id(),nativo=id(),eu=id(),outrem=id();
+  const carteiras=load("lib/crm2/acesso-captacao.ts");
+  const ts={crm_negocios_imoveis:[{origem_id:original,property_id:nativo}],properties:[{id:nativo,created_by:outrem,captador_user_id:outrem}],crm_antigo_registros:[],crm_pareceres_imovel:[]},db=mockDb(ts);
+  const agir=load("lib/imovel/origem-negocios.ts",{"server-only":{},"next/navigation":{notFound(){throw Error("404")},redirect(url){throw Error(url)}},"@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/crm2/acesso-captacao":carteiras});
+  const ir=(setores,secao="captacao")=>agir.redirecionarImovelAntigo(original,{id:eu,setores},secao);
+  await assert.rejects(ir(["captacao"]),/404/);ts.properties[0].captador_user_id=eu;await assert.rejects(ir(["captacao"]),new RegExp(nativo));
+  await assert.rejects(ir(["juridico"],"juridico"),new RegExp("/admin/juridico/imoveis/"+nativo));await assert.rejects(ir(["administrativo"]),new RegExp(nativo));
+  let ator={userId:eu,setores:["administrativo"]},aud=0;
+  const api=load("app/api/admin/imoveis/[id]/controle/route.ts",{"@/lib/authz":{ator:async()=>ator,temSetor:(a,...s)=>s.some(x=>a.setores.includes(x))},"@/lib/audit":{logAudit:async()=>{aud++;}},"@/lib/imovel/partes":load("lib/imovel/partes.ts"),"@/lib/registros":{PAPEIS_IMOVEL:[]},"@/lib/supabase/admin":{supabaseAdmin:()=>db}});
+  const parecer=()=>api.POST(new Request(site+"/parecer",{method:"POST",body:JSON.stringify({acao:"parecer",status:"aprovado",matricula_atualizada:true,tem_onus:false,apto_juridicamente:true,observacoes:"Fixture"})}),{params:Promise.resolve({id:nativo})});
+  assert.equal((await parecer()).status,403);ator.setores=["recepcao"];assert.equal((await parecer()).status,403);
+  ator.setores=["juridico"];assert.equal((await parecer()).status,200);ator.somenteLeitura=true;assert.equal((await parecer()).status,403);assert.equal(aud,1);
+});

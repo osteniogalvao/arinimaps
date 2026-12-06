@@ -28,8 +28,15 @@ create table if not exists public.atendimento_satisfacao (
   estado text not null default 'preparada' check(estado in ('preparada','enviada','falha')),
   created_at timestamptz not null default now(), respondida_em timestamptz, nota int check(nota between 1 and 5), comentario text
 );
+create table if not exists public.atendimento_regra_saidas (
+  id uuid primary key default gen_random_uuid(),execucao_id uuid not null references public.atendimento_regra_execucoes(id),
+  conversa_id uuid not null references public.atendimento_conversas(id) on delete cascade,texto text not null,
+  estado text not null default 'pendente' check(estado in ('pendente','processando','enviada','falha','conferir','cancelada')),
+  criada_em timestamptz not null default now(),tentativa_em timestamptz
+);
+alter table public.whatsapp_mensagens add column if not exists automacao_saida_id uuid unique references public.atendimento_regra_saidas(id) on delete set null;
 do $$ declare t text; begin
-  foreach t in array array['atendimento_empresas','atendimento_segmentos','atendimento_regras','atendimento_regra_execucoes','atendimento_satisfacao'] loop
+  foreach t in array array['atendimento_empresas','atendimento_segmentos','atendimento_regras','atendimento_regra_execucoes','atendimento_regra_saidas','atendimento_satisfacao'] loop
     execute format('alter table public.%I enable row level security',t);
     execute format('revoke all on public.%I from public,anon,authenticated',t);
     execute format('grant select,insert,update,delete on public.%I to service_role',t);
@@ -63,8 +70,8 @@ begin
     else
       igual:=lower(coalesce(v#>>'{}',''))=termo; contem:=strpos(lower(coalesce(v#>>'{}','')),termo)>0;
     end if;
-    if not case cond->>'operador' when 'igual' then igual when 'diferente' then not igual
-      when 'contem' then contem when 'nao_contem' then not contem when 'existe' then existe when 'nao_existe' then not existe else false end
+    if not (case cond->>'operador' when 'igual' then igual when 'diferente' then not igual
+      when 'contem' then contem when 'nao_contem' then not contem when 'existe' then existe when 'nao_existe' then not existe else false end)
       then return false; end if;
   end loop;
   return true;
@@ -78,27 +85,27 @@ returns table(id uuid,nome text,codigo text,status text,total bigint) language s
 $$;
 
 create or replace function public.fn_atendimento_evento_regra() returns trigger language plpgsql set search_path=public,pg_temp as $$
-declare evento text; cid uuid; eid uuid; contexto jsonb; regra record; acao jsonb; execucao uuid; valor text; situacao text;
+declare evento_atual text; cid uuid; eid uuid; contexto jsonb; regra record; acao jsonb; execucao uuid; valor text; situacao text;
   mensagem jsonb:='{}'; anterior text:=coalesce(current_setting('arini.executando_regra',true),'');
 begin
   if anterior='sim' or not exists(select from atendimento_regras where ativo) then return new; end if;
   if tg_table_name='whatsapp_mensagens' then
-    if new.conversa_id is null then return new; end if;
+    if new.conversa_id is null or new.automacao_saida_id is not null then return new; end if;
     if tg_op='UPDATE' and old.conversa_id is not null then return new; end if;
-    cid:=new.conversa_id; eid:=new.id; evento:='mensagem_criada';
+    cid:=new.conversa_id; eid:=new.id; evento_atual:='mensagem_criada';
     mensagem:=jsonb_build_object('mensagem',new.texto,'direcao',new.direcao);
   else
     cid:=new.id; eid:=gen_random_uuid();
-    if tg_op='INSERT' then evento:='conversa_criada';
-    elsif new.status='resolvida' and old.status is distinct from new.status then evento:='conversa_resolvida';
+    if tg_op='INSERT' then evento_atual:='conversa_criada';
+    elsif new.status='resolvida' and old.status is distinct from new.status then evento_atual:='conversa_resolvida';
     elsif (new.status,new.setor,new.responsavel,new.prioridade,new.etiquetas,new.fila_equipe_id,new.fila_caixa_id,new.empresa_contato_id)
-      is distinct from (old.status,old.setor,old.responsavel,old.prioridade,old.etiquetas,old.fila_equipe_id,old.fila_caixa_id,old.empresa_contato_id) then evento:='conversa_atualizada';
+      is distinct from (old.status,old.setor,old.responsavel,old.prioridade,old.etiquetas,old.fila_equipe_id,old.fila_caixa_id,old.empresa_contato_id) then evento_atual:='conversa_atualizada';
     else return new; end if;
   end if;
-  if not exists(select from atendimento_regras where ativo and atendimento_regras.evento=fn_atendimento_evento_regra.evento) then return new; end if;
+  if not exists(select from atendimento_regras where ativo and atendimento_regras.evento=evento_atual) then return new; end if;
   select to_jsonb(v)||mensagem into contexto from atendimento_publico_comercial v where id=cid;
   perform set_config('arini.executando_regra','sim',true);
-  for regra in select * from atendimento_regras r where ativo and r.evento=fn_atendimento_evento_regra.evento order by id loop
+  for regra in select * from atendimento_regras r where ativo and r.evento=evento_atual order by id loop
     if not fn_atendimento_condicoes(contexto,regra.condicoes) then continue; end if;
     insert into atendimento_regra_execucoes(regra_id,conversa_id,evento_id,resultado) values(regra.id,cid,eid,'executando')
       on conflict(regra_id,evento_id) do nothing returning id into execucao;
@@ -121,6 +128,7 @@ begin
               where p.user_id=valor::uuid and p.ativo and p.role in ('admin_central','analista_arini') and ap.papel is distinct from 'bloqueado') then raise exception 'Responsável indisponível'; end if;
             update atendimento_conversas set responsavel=valor::uuid where id=cid;
           when 'nota' then insert into atendimento_eventos(conversa_id,acao,texto) values(cid,'nota',valor);
+          when 'mensagem' then insert into atendimento_regra_saidas(execucao_id,conversa_id,texto) values(execucao,cid,valor);
           else raise exception 'Ação desconhecida';
         end case;
       end loop;
@@ -136,6 +144,22 @@ drop trigger if exists atendimento_regra_conversa on public.atendimento_conversa
 create trigger atendimento_regra_conversa after insert or update on public.atendimento_conversas for each row execute function public.fn_atendimento_evento_regra();
 drop trigger if exists atendimento_regra_mensagem on public.whatsapp_mensagens;
 create trigger atendimento_regra_mensagem after insert or update of conversa_id on public.whatsapp_mensagens for each row execute function public.fn_atendimento_evento_regra();
+
+create or replace function public.fn_atendimento_reservar_saida_regra()
+returns table(id uuid,conversa_id uuid,telefone text,texto text) language plpgsql set search_path=public,pg_temp as $$
+begin
+  -- Uma queda após entregar ao provedor exige conferência; repetir poderia duplicar a mensagem.
+  update atendimento_regra_saidas s set estado='conferir' where estado='processando' and tentativa_em<now()-interval '10 minutes';
+  update atendimento_regra_saidas s set estado='cancelada' from atendimento_regra_execucoes e left join atendimento_regras r on r.id=e.regra_id,
+    atendimento_conversas c where s.estado='pendente' and s.execucao_id=e.id and c.id=s.conversa_id
+    and (r.ativo is not true or exists(select from atendimento_bloqueados b where b.telefone=c.telefone));
+  return query with proxima as (select s.id from atendimento_regra_saidas s where s.estado='pendente' order by s.criada_em,s.id for update skip locked limit 1),
+    reservada as (update atendimento_regra_saidas s set estado='processando',tentativa_em=now() from proxima p where s.id=p.id
+    returning s.id,s.conversa_id,s.texto)
+    select r.id,r.conversa_id,c.telefone,r.texto from reservada r join atendimento_conversas c on c.id=r.conversa_id;
+end $$;
+revoke all on function public.fn_atendimento_reservar_saida_regra() from public,anon,authenticated;
+grant execute on function public.fn_atendimento_reservar_saida_regra() to service_role;
 
 create or replace function public.fn_atendimento_metricas_csat(p_dias integer)
 returns table(agente uuid,enviadas bigint,respostas bigint,media numeric,notas int[]) language sql stable set search_path=public,pg_temp as $$

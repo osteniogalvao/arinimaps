@@ -91,6 +91,6 @@ export const config = {
   // do token (uma ida ao Supabase Auth) era parte da lentidão do zoom.
   matcher: [
     // O webhook autentica a Meta e mede o corpo em fluxo. O proxy copiaria o corpo antes dessa validação.
-    "/((?!api/admin/cartografia|api/webhooks/(?:whatsapp|meta-mensagens)(?:/|$)|api/tiles|api/satelite|api/geo|_next/static|_next/image|favicon.ico|aguardar-documento\\.js$|.*\\.(?:png|jpg|jpeg|svg|webp|pbf)).*)",
+    "/((?!api/admin/cartografia|api/webhooks/(?:whatsapp|meta-mensagens|api|sms|email)(?:/|$)|api/tiles|api/satelite|api/geo|_next/static|_next/image|favicon.ico|aguardar-documento\\.js$|.*\\.(?:png|jpg|jpeg|svg|webp|pbf)).*)",
   ],
 };

@@ -41,30 +41,20 @@ export const PAGINAS_SISTEMA: PaginaSistema[] = [
   { grupo: "Site", caminho: "/", rotulo: "Página inicial" },
   { grupo: "Site", caminho: "/mapa", rotulo: "Mapa" },
   { grupo: "Site", caminho: "/imoveis", rotulo: "Lista de imóveis" },
-  { grupo: "Site", caminho: "/imovel", rotulo: "Página de cada imóvel", subpaginas: "tour 3D, relatório, financiamento, espelho" },
+  { grupo: "Site", caminho: "/imovel", rotulo: "Página de cada imóvel", subpaginas: "ficha pública e tour" },
   { grupo: "Site", caminho: "/vendidos", rotulo: "Vendidos", subpaginas: "página de cada venda" },
-  { grupo: "Site", caminho: "/planos", rotulo: "Planos e preços", subpaginas: "solicitações" },
+  { grupo: "Site", caminho: "/planos", rotulo: "Planos e preços" },
   { grupo: "Site", caminho: "/mercado", rotulo: "Mercado e cotações" },
-  { grupo: "Site", caminho: "/relatorios", rotulo: "Relatórios" },
-  { grupo: "Site", caminho: "/consulta", rotulo: "Consultas", subpaginas: "CAR, área desenhada, lote" },
-  { grupo: "Site", caminho: "/ferramentas", rotulo: "Ferramentas", subpaginas: "matrícula" },
-  { grupo: "Site", caminho: "/cartografia", rotulo: "Cartografia", subpaginas: "solicitar planta" },
-  { grupo: "Site", caminho: "/divulgador", rotulo: "Programa de divulgadores" },
-  { grupo: "Site", caminho: "/expansao", rotulo: "Expansão" },
-  { grupo: "Site", caminho: "/balcao", rotulo: "Balcão" },
-  { grupo: "Site", caminho: "/ajuda", rotulo: "Ajuda" },
-  { grupo: "Site", caminho: "/suporte", rotulo: "Suporte" },
-  { grupo: "Site", caminho: "/termos", rotulo: "Termos e políticas", subpaginas: "cada documento" },
-  { grupo: "Site", caminho: "/contato-perfil", rotulo: "Contato do perfil" },
-  { grupo: "Entrada", caminho: "/entrar", rotulo: "Entrar e criar conta" },
-  { grupo: "Entrada", caminho: "/acesso", rotulo: "Escolha de acesso" },
-  { grupo: "Entrada", caminho: "/redefinir-senha", rotulo: "Redefinir senha" },
-  { grupo: "Área do cliente", caminho: "/painel", rotulo: "Painel do anunciante", subpaginas: "imóveis, CRM, cofre, território…" },
-  { grupo: "Área do cliente", caminho: "/conta", rotulo: "Minha conta", subpaginas: "créditos, perfis, segurança…" },
+  { grupo: "Site", caminho: "/sobre", rotulo: "Sobre a empresa" },
+  { grupo: "Site", caminho: "/termos", rotulo: "Termos e políticas", subpaginas: "documentos públicos" },
 ];
 
-/** Prefixos que nunca recebem código de terceiros (dados da equipe e APIs). */
-export const CAMINHOS_PROIBIDOS = ["/admin", "/crm2", "/api"];
+/** Apenas páginas institucionais e de vitrine. Novas rotas exigem inclusão explícita. */
+export function paginaPublicaParaTags(caminho:string) {
+  return caminho === "/" || /^\/(?:mapa|imoveis|planos|mercado|sobre|vendidos|termos)\/?$/.test(caminho)
+    || /^\/(?:imovel|vendidos)\/[a-zA-Z0-9_-]+(?:\/tour)?\/?$/.test(caminho)
+    || /^\/termos\/[a-zA-Z0-9_-]+\/?$/.test(caminho);
+}
 
 export const LIMITE_CODIGO = 20_000;
 export const LIMITE_CAMINHOS = 60;
@@ -110,8 +100,7 @@ export function regraCasa(regra: string, caminho: string) {
 }
 
 export function caminhoProibido(caminho: string) {
-  const c = normalizarCaminho(caminho);
-  return CAMINHOS_PROIBIDOS.some((p) => c === p || c.startsWith(p + "/"));
+  return !paginaPublicaParaTags(normalizarCaminho(caminho));
 }
 
 /** O código carrega nesta página? Exclusão sempre vence. */

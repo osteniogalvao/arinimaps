@@ -40,6 +40,7 @@ export default function Sino({ userId, campo = !!userId, variante = "central" }:
       if (!r?.ok || !vivo) return;
       const j = await r.json();
       setItens(j.itens); setNaoLidas(j.naoLidas);
+      if(campo) window.dispatchEvent(new CustomEvent("arini-avisos-atualizados",{detail:j.itens}));
     }
     async function sync() {
       setFila(total());

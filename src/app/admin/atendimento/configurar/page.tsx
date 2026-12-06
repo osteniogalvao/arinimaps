@@ -1,3 +1,5 @@
+import { contaCatalogoMeta } from "@/lib/atendimento-modelos-meta-servidor";
+import { CatalogoModelos } from "@/components/atendimento/ModelosMetaAtendimento";
 import { WidgetsAtendimento } from "@/components/atendimento/WidgetsAtendimento";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -36,6 +38,8 @@ export default async function ConfigurarAtendimento() {
       : Promise.resolve({ l: null, erro: "O WhatsApp não está na Evolution; recusar ligações e os demais ajustes do número só existem lá." }),
     admin.from("atendimento_permissoes").select("user_id,papel"),
   ]);
+  const contaMeta=contaCatalogoMeta();
+  const catalogo=contaMeta ? await admin.from("atendimento_catalogo_meta").select("modelos,sincronizado_em").eq("conta",contaMeta).maybeSingle() : {data:null,error:null};
   const widgets=await admin.from("atendimento_widgets").select("id,titulo,saudacao,token,cor,posicao,origens,pedir_nome,ativo,updated_at").order("titulo");
   if (erro || !menu) {
     return (
@@ -54,6 +58,8 @@ export default async function ConfigurarAtendimento() {
         central para a recepção triar. <Link href="/admin/atendimento" className="font-semibold text-verde underline">Abrir o atendimento</Link>
       </p>
       <Link className="btn-contorno inline-block px-4 py-2" href="/admin/atendimento/filas">Gerenciar equipes, caixas, prazos e atributos</Link>
+      {temSetor(a, "diretoria") && <Link className="btn-contorno inline-block px-4 py-2" href="/admin/atendimento/configurar/canais-externos">Configurar e-mail, SMS e API</Link>}
+      {a.role==="admin_central" && <a className="text-verde underline" href="/admin/atendimento/integracoes">Bots e webhooks externos</a>}
       <ConfigAtendimento
         podeDelegar={temSetor(a, "diretoria") && !a.somenteLeitura && !delegacoes.error}
         menu={menu}
@@ -72,6 +78,7 @@ export default async function ConfigurarAtendimento() {
           setores: setoresDe(p.role as string, p.setores as string[] | null),
         }))}
       />
+      {catalogo.error ? <p role="alert">Não foi possível carregar os modelos do WhatsApp.</p>:<CatalogoModelos configurado={!!contaMeta} dados={catalogo.data} editar={!a.somenteLeitura}/>}
       {widgets.error ? <p role="alert">Não foi possível carregar os chats externos.</p> : <WidgetsAtendimento widgets={widgets.data??[]} editar={!a.somenteLeitura}/> }
       <ConfigExtraAtendimento
         autoResolverDias={"auto_resolver_dias" in menu ? (menu as { auto_resolver_dias: number | null }).auto_resolver_dias : undefined}

@@ -115,13 +115,15 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/atendi
     } : null;
     const pessoas = (equipe.data ?? []).map((p) => ({ user_id: p.user_id as string, nome: (p.nome as string) || "Sem nome", setores: setoresDe(p.role as string, p.setores as string[] | null) }));
     return NextResponse.json({
-      conversa: c, papel, eu: a!.userId, configurado: contatoSocial(c.telefone) ? mensagensSociaisConfiguradas() : whatsappConfigurado(),
+      conversa: c, papel, eu: a!.userId, configurado: /^(email|sms|api):/.test(c.telefone)
+        ? await (await import("@/lib/atendimento-canais-externos")).canalExternoDisponivel(c.telefone)
+        : contatoSocial(c.telefone) ? mensagensSociaisConfiguradas() : whatsappConfigurado(),
       ...msgs, eventos: (evs.data ?? []).reverse(),
       equipe: pessoas,
       respostas: (respostas.data ?? []).filter((r) => !r.setor || r.setor === c.setor),
       oportunidade: opp.data, crm_item: item.data, perfil: contato, pipelines,
       setores: SETORES_ATENDIMENTO.map((s) => ({ id: s, nome: nomeSetor(s) })),
-      pode: { editar: !a?.somenteLeitura, editar_whatsapp: !a?.somenteLeitura && !contatoSocial(c.telefone) && provedorWhatsapp()==="evolution", triar: podeTriar(papel), lead: temSetor(a, "comercial", "recepcao", "administrativo") },
+      pode: { modelos_meta: !a?.somenteLeitura && !contatoSocial(c.telefone) && provedorWhatsapp()==="meta" && /^\d{1,32}$/.test(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID??""), editar: !a?.somenteLeitura, editar_whatsapp: !a?.somenteLeitura && !contatoSocial(c.telefone) && provedorWhatsapp()==="evolution", triar: podeTriar(papel), lead: temSetor(a, "comercial", "recepcao", "administrativo") },
       contato: { notas: notasContato.data ?? [], bloqueado: bloqueio.data ?? null, recursos0185: !notasContato.error },
       atendente: meuAtendente.data ?? null, ia: iaConfigurada(), etiquetas_catalogo: catalogo.data ?? [],
     }, CABECALHOS_PRIVADOS);
@@ -148,13 +150,18 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
       case "responder": {
         const texto = String(b.texto ?? "").trim();
         if (!texto || texto.length > 4000) throw new Erro("Escreva uma mensagem de até 4.000 caracteres.");
-        if (!c.setor && !c.responsavel && !podeTriar(papel)) throw new Erro("Conversa ainda na caixa central.", 403);
+        if (!c.setor && !c.fila_equipe_id && !c.fila_caixa_id && !c.responsavel && !podeTriar(papel)) throw new Erro("Conversa ainda na caixa central.", 403);
         const limite = await limitar("atendimento:" + eu, 60, 600);
         if (!limite.permitido) return respostaLimite(limite, "mensagens");
         // assinatura do atendente (0185), como no atendimento antigo: "*Isadora:* Bom dia…"
-        const { data: at } = await admin.from("atendimento_atendentes").select("assinatura, assinar").eq("user_id", eu).maybeSingle();
+        const [perfil, operacao] = await Promise.all([
+          admin.from("atendimento_atendentes").select("assinatura, assinar").eq("user_id", eu).maybeSingle(),
+          admin.from("atendimento_menu").select("ocultar_assinatura").eq("id",1).maybeSingle(),
+        ]);
+        if (operacao.error) throw new Erro("Não foi possível conferir a assinatura da operação.", 503);
+        const at = perfil.data;
         let assinatura = "";
-        if (at?.assinar) {
+        if (at?.assinar && !operacao.data?.ocultar_assinatura) {
           const { data: eup } = at.assinatura ? { data: null } : await admin.from("profiles").select("nome").eq("user_id", eu).maybeSingle();
           const nomeAss = String(at.assinatura || (eup?.nome as string | undefined)?.split(" ")[0] || "").trim();
           if (nomeAss) assinatura = `*${nomeAss}:* `;
@@ -184,7 +191,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         const setor = String(b.setor ?? "");
         if (setor && !SETORES_ATENDIMENTO.includes(setor as SetorId)) throw new Erro("Setor inválido.");
         if (!setor && !podeTriar(papel) && c.responsavel !== eu) throw new Erro("Só a recepção ou a diretoria devolvem para a caixa central.", 403);
-        if (!c.setor && !podeTriar(papel)) throw new Erro("Só a recepção ou a diretoria fazem a triagem.", 403);
+        if (!c.setor && !c.fila_equipe_id && !c.fila_caixa_id && !podeTriar(papel)) throw new Erro("Só a recepção ou a diretoria fazem a triagem.", 403);
         let responsavel: string | null = null;
         if (b.responsavel) {
           if (typeof b.responsavel !== "string" || !UUID.test(b.responsavel)) throw new Erro("Responsável inválido.");
@@ -208,7 +215,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         break;
       }
       case "assumir": {
-        if (!c.setor && !podeTriar(papel)) throw new Erro("Conversa ainda na caixa central.", 403);
+        if (!c.setor && !c.fila_equipe_id && !c.fila_caixa_id && !podeTriar(papel)) throw new Erro("Conversa ainda na caixa central.", 403);
         if (c.responsavel === eu) break;
         await atualizar({ responsavel: eu });
         await eventoAtendimento({ conversa_id: c.id, acao: "assumir", autor: eu, de_user: c.responsavel, para_user: eu, de_setor: c.setor, para_setor: c.setor });
@@ -229,6 +236,10 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
         await atualizar({ status, resolvida_em: status === "resolvida" ? new Date().toISOString() : null, nao_lidas: 0 });
         await eventoAtendimento({ conversa_id: c.id, acao: b.acao === "reabrir" ? "reabrir" : "resolver", autor: eu,
           texto: status === "pendente" ? "Marcada como aguardando o cliente." : status === "resolvida" ? "Marcada como resolvida." : "Reaberta." });
+        if(status==="resolvida" && c.status!=="resolvida" && c.fila_caixa_id){
+          const {convidarParaPesquisa}=await import("@/lib/atendimento-satisfacao");
+          await convidarParaPesquisa(c,eu).catch(()=>console.error("Falha ao enviar a pesquisa de satisfação."));
+        }
         break;
       }
       case "nota": {

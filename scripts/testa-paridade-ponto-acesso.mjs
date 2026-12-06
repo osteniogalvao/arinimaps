@@ -35,3 +35,17 @@ test("Juridico lê contratos; Administrativo cria despesas, mas não aprova nem 
   assert.ok(acesso.podeCriar(ator("administrativo"),catalogo.recursoPorId("comissoes-avulsas")));
   assert.ok(!acesso.podeEscrever(ator("administrativo"),catalogo.recursoPorId("comissoes-avulsas")));
 });
+test("Pausa do rodízio cobre todo o último dia civil e aceita retorno antecipado", async()=>{
+  const atualizacoes=[];
+  const db={from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{role:"analista_arini"}})})}),update:d=>({eq:async()=>{atualizacoes.push(d);return {error:null}}})})};
+  const {PATCH}=carregar("app/api/admin/rodizio/route.ts",{"next/server":{NextResponse:Response},
+    "@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/audit":{logAudit:async()=>{}},
+    "@/lib/authz":{ator:async()=>({userId:"operador",ehArini:true,setores:["comercial"]}),temSetor}});
+  const mudar=(data)=>PATCH(new Request("https://app.example.test/api/admin/rodizio",{method:"PATCH",body:JSON.stringify({user_id:"fixture",regras:{pausa_ate:data}})}));
+  assert.equal((await mudar("2026-02-29")).status,400);
+  assert.equal(atualizacoes.length,0);
+  assert.equal((await mudar("2028-02-29")).status,200);
+  assert.equal(atualizacoes.at(-1).rodizio_pausa_ate,"2028-03-01T02:59:59.999Z");
+  assert.equal((await mudar("")).status,200);
+  assert.equal(atualizacoes.at(-1).rodizio_pausa_ate,null);
+});

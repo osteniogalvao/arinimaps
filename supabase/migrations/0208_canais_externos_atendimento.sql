@@ -1,7 +1,7 @@
 -- Caixa configurável por provedor. Nenhuma conta ou credencial é provisionada nesta migration.
 create table if not exists public.atendimento_canais_externos (
   id uuid primary key default gen_random_uuid(),tipo text not null check(tipo in ('email','sms','api')),
-  nome text not null,setor text not null,remetente text,endpoint_saida text,ativo boolean not null default false
+  nome text not null,setor text not null check(setor <> 'diretoria' and setor = any(public.setores_da_matriz())), remetente text,endpoint_saida text,ativo boolean not null default false
 );
 create unique index if not exists atendimento_externo_remetente on public.atendimento_canais_externos(tipo,remetente)
   where remetente is not null and ativo;
@@ -34,7 +34,7 @@ begin
     values(evento,chave,'entrada','text',p_texto,c.tipo,coalesce(p_momento,agora))
     on conflict(wa_id) do nothing returning id into msg;
   if msg is null then
-    select conversa_id into ref from public.whatsapp_mensagens where wa_id=evento and telefone=chave;
+    select conversa_id into ref from public.whatsapp_mensagens where wa_id=evento and telefone=chave and texto=p_texto;
     if ref is null then raise exception using errcode='22023',message='Identificador de evento em conflito.'; end if;
     return jsonb_build_object('duplicate',true,'conversation_id',ref);
   end if;

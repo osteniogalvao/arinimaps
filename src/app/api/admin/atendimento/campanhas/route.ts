@@ -29,11 +29,11 @@ async function podeCuidar(a: Ator) {
   return (await papelAtendimento(a)) !== "atendente";
 }
 
-type Contato = { telefone: string; nome: string | null; setor: string | null; perfil_tipo: string | null; etiquetas: string[] | null; ultima_entrada_em: string | null; status: string };
+type Contato = { telefone: string; nome: string | null; setor: string | null; perfil_tipo: string | null; etiquetas: string[] | null; ultima_entrada_em: string | null; status: string; etapa?:string|null; origem?:string|null };
 
 async function publicoDe(p: PublicoDisparo) {
-  const { data, error } = await lerEmLotes<Contato>((de, ate) => supabaseAdmin().from("atendimento_conversas")
-    .select("telefone, nome, setor, perfil_tipo, etiquetas, ultima_entrada_em, status")
+  const { data, error } = await lerEmLotes<Contato>((de, ate) => supabaseAdmin().from("atendimento_publico_comercial")
+    .select("telefone, nome, setor, perfil_tipo, etiquetas, ultima_entrada_em, status, etapa, origem, fila_caixa_id")
     .not("ultima_entrada_em", "is", null).order("telefone").range(de, ate) as never, { maximo: 20_000 });
   if (error) throw new Error(error.message);
   const agora = Date.now();

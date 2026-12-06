@@ -26,9 +26,10 @@ export default async function FichaProprietario({ params }: PageProps<"/admin/pr
   if (!UUID.test(id)) notFound();
   const admin = supabaseAdmin();
 
-  const { data: dono } = await admin.from("owners")
+  const { data: dono, error: erroDono } = await admin.from("owners")
     .select("id, status, motivo_pendencia, aceite_termos_at, created_at, profile_id, profile:profiles(nome, telefone, cpf_cnpj)")
     .eq("id", id).maybeSingle();
+  if(erroDono)throw Error("Falha ao consultar o proprietário.");
   if(!dono){
     const pessoa=await procurarPessoaImobiliaria(id,"proprietario",true);
     if(pessoa)redirect(`/admin/pessoas/proprietario/${pessoa}`);

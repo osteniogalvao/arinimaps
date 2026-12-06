@@ -250,7 +250,7 @@ async function processarFiltros() {
       if (rows[0]?.n) console.log(`[atendimento] ${rows[0].n} conversa(s) encerrada(s) por falta de movimento`);
     }).catch((e) => { if (e.code !== "42883") console.error("[atendimento] encerrar sozinho:", e.code ?? e.name); });
     if (process.env.SITE_URL && process.env.SAUDE_TOKEN) {
-      for (const rota of ["avisos-imoveis","avisos-territoriais","assinaturas","comunicados","campanhas","juridico-assinaturas"]) {
+      for (const rota of ["avisos-imoveis","avisos-territoriais","assinaturas","comunicados","campanhas","juridico-assinaturas","integracoes-atendimento"]) {
         const r = await fetch(`${process.env.SITE_URL}/api/interno/${rota}`, {
           method: "POST", headers: { "x-saude-token": process.env.SAUDE_TOKEN }, signal: AbortSignal.timeout(90_000),
         });

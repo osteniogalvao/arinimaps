@@ -22,7 +22,7 @@ import {
  * O WhatsApp também pode sair pela Evolution API (lib/whatsapp/evolution.ts).
  * Com as duas configuradas, vale a Evolution; WHATSAPP_PROVEDOR=meta força a Meta.
  */
-const GRAPH = "https://graph.facebook.com/v23.0";
+export const GRAPH = "https://graph.facebook.com/v23.0";
 
 export const instagramConfigurado = () => !!process.env.META_ACCESS_TOKEN && !!process.env.INSTAGRAM_USER_ID;
 export const facebookConfigurado = () => !!process.env.FACEBOOK_PAGE_ID && !!(process.env.FACEBOOK_PAGE_TOKEN || process.env.META_ACCESS_TOKEN);
@@ -261,7 +261,7 @@ export async function enviarFiltroWhatsapp(telefone: string, link: string, model
   return enviarModeloWhatsapp(telefone, [link], modelo);
 }
 
-export async function enviarModeloWhatsapp(telefone: string, valores: string[], modelo: ModeloWhatsapp, imagemId?:string) {
+export async function enviarModeloWhatsapp(telefone: string, valores: string[], modelo: ModeloWhatsapp, imagemId?:string, componentes?: {type:string; parameters:Record<string,unknown>[];sub_type?:string;index?:string}[]) {
   if (viaEvolution()) {
     const texto = (modelo.texto ?? valores.map((_, i) => "{{" + (i + 1) + "}}").join("\n"))
       .replace(/\{\{(\d+)\}\}/g, (_, n) => valores[Number(n) - 1] ?? "");
@@ -274,7 +274,7 @@ export async function enviarModeloWhatsapp(telefone: string, valores: string[], 
   const r = await fetch(GRAPH + "/" + process.env.WHATSAPP_PHONE_ID + "/messages", {
     method: "POST", headers: { Authorization: "Bearer " + process.env.WHATSAPP_TOKEN, "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", to: telefone, type: "template", template: { ...modeloMeta,
-      components: [...(imagemId?[{type:"header",parameters:[{type:"image",image:{id:imagemId}}]}]:[]), { type: "body", parameters: valores.map(text => ({type:"text", text})) }] } }),
+      components: componentes ?? [...(imagemId?[{type:"header",parameters:[{type:"image",image:{id:imagemId}}]}]:[]), { type: "body", parameters: valores.map(text => ({type:"text", text})) }] } }),
     signal: AbortSignal.timeout(12_000),
   }).catch(() => null);
   if (!r || r.status >= 500) throw new MetaErro("Entrega incerta.", undefined, true);

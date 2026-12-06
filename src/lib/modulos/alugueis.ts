@@ -1,37 +1,21 @@
 import "server-only";
-import { supabaseAdmin } from "@/lib/supabase/admin";
-import { registrarAcoes, registrarDepoisCriar } from "@/lib/registros-servidor";
+import { ErroRegistro, registrarAcoes, type ContextoAcao } from "@/lib/registros-servidor";
 
-/** Aluguéis (migration 0157): contrato gera as parcelas e muda de situação. */
-
-const hoje = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
-const proximoMes = () => {
-  const [a, m] = hoje().split("-").map(Number);
-  return new Date(Date.UTC(a, m, 1)).toISOString().slice(0, 10);
-};
-
-async function gerarParcelas(contrato: string) {
-  const admin = supabaseAdmin();
-  await admin.rpc("fn_aluguel_gerar_parcela", { p_contrato: contrato, p_competencia: hoje() });
-  await admin.rpc("fn_aluguel_gerar_parcela", { p_contrato: contrato, p_competencia: proximoMes() });
+async function alterarContrato({ id, ator, admin, motivo }: ContextoAcao, acao: string) {
+  const { error } = await admin.rpc("fn_contrato_locacao_acao", {
+    p_contrato: id, p_ator: ator.userId, p_acao: acao, p_motivo: motivo,
+  });
+  if (error) {
+    if (error.code === "42501") throw new ErroRegistro("Sem permissão para alterar este contrato.", 403);
+    if (error.code === "P0002") throw new ErroRegistro("Contrato não encontrado.", 404);
+    if (error.code === "22023") throw new ErroRegistro("Confira a situação atual do contrato e o motivo da alteração.", 409);
+    throw new ErroRegistro("Não foi possível salvar o contrato e as parcelas.", 503);
+  }
+  return null;
 }
 
-registrarDepoisCriar("contratos-locacao", async (_ator, linha) => {
-  await gerarParcelas(String(linha.id));
-});
-
 registrarAcoes("contratos-locacao", {
-  async suspender({ motivo, linha }) {
-    return { status: "suspenso", observacoes: [linha.observacoes, `Suspenso em ${hoje()}: ${motivo}`].filter(Boolean).join("\n") };
-  },
-  async reativar({ id, admin }) {
-    await admin.from("contratos_locacao").update({ status: "ativo" }).eq("id", id);
-    await gerarParcelas(id);
-    return null;
-  },
-  async encerrar({ motivo, linha, id, admin }) {
-    // parcelas futuras ainda não pagas deixam de existir
-    await admin.from("alugueis_parcelas").update({ status: "cancelado" }).eq("contrato_id", id).eq("status", "pendente").gt("competencia", hoje());
-    return { status: "encerrado", fim: linha.fim ?? hoje(), observacoes: [linha.observacoes, `Encerrado em ${hoje()}: ${motivo}`].filter(Boolean).join("\n") };
-  },
+  suspender: ctx => alterarContrato(ctx, "suspender"),
+  reativar: ctx => alterarContrato(ctx, "reativar"),
+  encerrar: ctx => alterarContrato(ctx, "encerrar"),
 });

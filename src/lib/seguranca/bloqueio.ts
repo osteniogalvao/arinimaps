@@ -18,11 +18,17 @@ const LIVRES = [
   "/api/asaas/nfse-tecnologia", // webhook fiscal autenticado da conta emissora
   "/api/saude", // monitor externo (Uptime Kuma etc.); sem token só responde ok/falha
   "/api/webhooks/whatsapp", // servidor da Meta; confere a assinatura
+  "/api/atendimento/v1/conversas", // credencial revogável, vinculada a uma caixa
+  "/api/bot/v1", // tokens individuais, escopo da caixa e repasse ao humano
+  "/api/interno/integracoes-atendimento", // worker autenticado
+  "/api/interno/campanhas", // worker autenticado
   "/api/interno/comunicados",
   "/api/interno/avisos-imoveis",
   "/api/interno/avisos-territoriais",
   "/api/interno/assinaturas",
   "/api/interno/juridico-assinaturas", // worker; confere o SAUDE_TOKEN
+  "/avaliar-atendimento",
+  "/api/atendimento/avaliar",
   "/assinar", // signatário de fora assina pelo link pessoal
   "/api/assinar",
   "/api/interno/publicar", // worker; confere o SAUDE_TOKEN

@@ -42,13 +42,16 @@ export default function MenuAtendimento({ caixas, triagem, diretoria }: { caixas
   ];
   const resto: Item[] = [
     { id: "chat", href: "/admin/atendimento/chat", rotulo: "Chat da equipe", icone: MessageCircle },
-    ...(diretoria ? [{ id: "canais", href: "/admin/comercial/whatsapp/conexao", rotulo: "Canais", icone: Radio }] : []),
+    ...(diretoria ? [{ id: "canais", href: "/admin/atendimento/canais", rotulo: "Canais", icone: Radio }] : []),
+    { id: "relacionamento", href: "/admin/atendimento/relacionamento", rotulo: "Relacionamento", icone: Users },
     { id: "contatos", href: "/admin/atendimento/contatos", rotulo: "Contatos", icone: Users },
     { id: "agenda", href: "/admin/agenda-setores", rotulo: "Agenda", icone: CalendarDays },
     ...(triagem ? [{ id: "relatorios", href: "/admin/atendimento/relatorios", rotulo: "Relatórios", icone: BarChart3 }] : []),
     { id: "campanhas", href: "/admin/atendimento/campanhas", rotulo: "Campanhas", icone: Megaphone },
     { id: "macros", href: "/admin/atendimento/macros", rotulo: "Macros", icone: Zap },
     ...(diretoria ? [{ id: "agentes", href: "/admin/atendimento/agentes-ia", rotulo: "Agentes IA", icone: Bot }] : []),
+    { id: "comecar", href: "/admin/atendimento/comecar", rotulo: "Primeiros passos", icone: LifeBuoy },
+    { id: "perfil", href: "/admin/atendimento/perfil", rotulo: "Meu perfil", icone: UserCheck },
     { id: "ajuda", href: "/admin/atendimento/ajuda", rotulo: "Central de Ajuda", icone: LifeBuoy },
     ...(diretoria ? [{ id: "configurar", href: "/admin/atendimento/configurar", rotulo: "Configurações", icone: Settings }] : []),
   ];

@@ -17,16 +17,17 @@ export async function GET(req: Request) {
   const id = new URL(req.url).searchParams.get("conversa");
   if (!id || !UUID.test(id)) return erro("Informe a conversa.");
   const db = supabaseAdmin();
-  const c = await db.from("atendimento_conversas").select("id,setor,responsavel,fila_equipe_id,fila_caixa_id,atributos_conversa,atributos_contato").eq("id",id).maybeSingle();
+  const c = await db.from("atendimento_conversas").select("id,setor,responsavel,fila_equipe_id,fila_caixa_id,empresa_contato_id,atributos_conversa,atributos_contato").eq("id",id).maybeSingle();
   if (c.error) return erro("Falha ao consultar a conversa.",503);
   if (!c.data || !podeVer(a, await papelAtendimento(a),c.data)) return erro("Conversa indisponível.",403);
-  const [filas, atributos, sla] = await Promise.all([
+  const [filas, atributos, sla, empresas] = await Promise.all([
     db.from("atendimento_filas").select("id,tipo,nome").eq("ativo",true).order("nome"),
     db.from("atendimento_atributos").select("id,chave,nome,tipo,opcoes,aplica_a").order("nome"),
     db.rpc("fn_atendimento_sla_fila",{p_conversa:id}),
+    db.from("atendimento_empresas").select("id,nome").order("nome"),
   ]);
-  if (filas.error || atributos.error || sla.error) return erro("Falha ao carregar a organização da conversa.",503);
-  return resposta({ conversa:c.data,filas:filas.data,atributos:atributos.data,sla:sla.data?.[0] ?? null,edita:!a.somenteLeitura });
+  if (filas.error || atributos.error || sla.error || empresas.error) return erro("Falha ao carregar a organização da conversa.",503);
+  return resposta({ conversa:c.data,empresas:empresas.data,filas:filas.data,atributos:atributos.data,sla:sla.data?.[0] ?? null,edita:!a.somenteLeitura });
 }
 
 export async function POST(req: Request) {

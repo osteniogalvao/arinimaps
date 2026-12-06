@@ -616,7 +616,7 @@ export default async function Home() {
                   {paragrafosSobre.map((p, i) => <p key={i}>{p}</p>)}
                 </div>
                 <div className="mt-9 flex flex-wrap gap-3">
-                  <Link href="/suporte" className={BTN_ACAO}>Falar com a Arini <ArrowRight /></Link>
+                  <Link href="/contato" className={BTN_ACAO}>Falar com a Arini <ArrowRight /></Link>
                   {siteArini && (
                     <a href={siteArini} target="_blank" rel="noopener noreferrer" className="lp-btn lp-btn-contorno">
                       Site da imobiliária

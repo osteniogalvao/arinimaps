@@ -1,7 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { ator, temSetor, type Ator } from "@/lib/authz";
-import { telefoneWhatsapp } from "@/lib/meta";
+import { provedorWhatsapp,telefoneWhatsapp } from "@/lib/meta";
 import { canalDoContato, contatoSocial, enviarPeloCanal } from "@/lib/meta-mensagens";
 import { notificar } from "@/lib/notificacoes";
 import type { SetorId } from "@/lib/setores";
@@ -268,12 +268,34 @@ async function avisarFila(c: Conversa, setor: string | null) {
     if (!alvo.length) alvo = equipe.filter((p) => p.role === "admin_central" || ((p.setores as string[] | null) ?? []).includes("diretoria"));
     const onde = setor ? nomeSetor(setor) : "caixa central";
     const dia = new Date().toISOString().slice(0, 10);
-    await Promise.all(alvo.slice(0, 30).map((p) => notificar(p.user_id as string, "atencao",
+    await Promise.all(alvo.filter(p => !c.silenciada_por?.includes(p.user_id)).slice(0, 30).map((p) => notificar(p.user_id as string, "atencao",
       `${canalDoContatoRotulo(c.telefone)} na ${onde}: ${c.nome || contatoRotulo(c.telefone)}`,
       (c.ultimo_texto ?? "").slice(0, 200), `/admin/atendimento?conversa=${c.id}`, `atendimento_fila:${c.id}:${setor ?? "central"}:${dia}`)));
   } catch (e) {
     console.error("atendimento: aviso da fila", e instanceof Error ? e.message : e);
   }
+}
+
+/** Canal externo já gravado. As notificações usam a fila atual e respeitam o silêncio do usuário. */
+export async function avisarEntradaExterna(id: string, evento: string) {
+  const db = supabaseAdmin();
+  const { data, error } = await db.from("atendimento_conversas")
+    .select("id,codigo,nome,telefone,setor,responsavel,participantes,silenciada_por,fila_equipe_id,ultimo_texto")
+    .eq("id", id).maybeSingle();
+  if (error || !data) return;
+  const c = data as Conversa;
+  const destinos = new Set<string>(c.participantes ?? []);
+  if (c.responsavel) destinos.add(c.responsavel);
+  else if (c.fila_equipe_id) {
+    const { data: membros } = await db.from("atendimento_filas_membros").select("user_id").eq("fila_id", c.fila_equipe_id);
+    for (const membro of membros ?? []) destinos.add(membro.user_id);
+  } else {
+    await avisarFila(c, c.setor);
+  }
+  await Promise.all([...destinos].filter(p => !c.silenciada_por?.includes(p)).map(p => notificar(
+    p, "info", `${canalDoContatoRotulo(c.telefone)} no atendimento ${c.codigo}`, (c.ultimo_texto ?? "").slice(0, 200),
+    `/admin/atendimento?conversa=${id}`, `entrada_externa:${id}:${evento}`
+  )));
 }
 
 async function encaminhar(c: Conversa, setor: string | null, responsavel: string | null, acao: string, texto: string, autor: string | null) {
@@ -336,6 +358,12 @@ export async function entradaAtendimento(p: {
     return false;
   }
   const c = data as Conversa;
+  if (!social && provedorWhatsapp()==="evolution") {
+    after(async()=>{
+      try{const {atualizarAvatar}=await import("@/lib/atendimento-avatar");await atualizarAvatar(c.id,c.telefone);}
+      catch{/* A foto pode ser privada ou o provedor pode estar indisponível. */}
+    });
+  }
   await admin.from("whatsapp_mensagens").update({ conversa_id: c.id }).eq("id", p.mensagemId);
   const { menu, opcoes } = await lerMenu();
 
@@ -355,6 +383,14 @@ export async function entradaAtendimento(p: {
   }
   await admin.from("atendimento_conversas").update(mud).eq("id", c.id);
   Object.assign(c, mud);
+
+  if (c.fila_equipe_id && !c.responsavel) {
+    const {data:membros}=await admin.from("atendimento_filas_membros").select("user_id").eq("fila_id",c.fila_equipe_id);
+    const destinos=new Set<string>([...(membros??[]).map(m=>String(m.user_id)),...(c.participantes??[])]);
+    await Promise.all([...destinos].filter(u=>!c.silenciada_por?.includes(u)).map(u=>notificar(u,"info",
+      `${canalDoContatoRotulo(c.telefone)} na fila da equipe`,p.texto.slice(0,200),`/admin/atendimento?conversa=${c.id}`)));
+    return true;
+  }
 
   // 1. negociação aberta: vai direto para o Comercial, com o corretor dela
   if (p.opp) {

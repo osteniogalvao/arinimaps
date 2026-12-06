@@ -24,6 +24,17 @@ test("equipes, caixas, SLA, atributos e preservação das associações importad
     for(const arquivo of ["0198_administradores_atendimento","0200_filas_atendimento"]){
       const s=readFileSync(new URL("../supabase/migrations/"+arquivo+".sql",import.meta.url),"utf8");await q(s);await q(s);
     }
+    await q(`create table atendimento_atendentes(user_id uuid primary key,disponibilidade text default 'disponivel'); alter table profiles add column nome text;
+      create table organizations(id uuid primary key);create table opportunities(id uuid primary key,etapa text,lead_id uuid);
+      create table leads(id uuid primary key,origem text); create table crm_antigo_registros(id_antigo uuid,tabela text,dados jsonb);
+      create table atendimento_bloqueados(telefone text primary key);
+      create table atendimento_eventos(id uuid primary key default gen_random_uuid(),conversa_id uuid,acao text,texto text);
+      alter table atendimento_conversas add column codigo text,add column nome text,add column canal text default 'whatsapp',
+        add column opportunity_id uuid,add column prioridade text default 'normal' check(prioridade in ('baixa','normal','alta','urgente')),add column perfil_tipo text,add column resolvida_em timestamptz;
+      alter table whatsapp_mensagens add column id uuid default gen_random_uuid(),add column texto text;`);
+    const relacionamento=readFileSync(new URL("../supabase/migrations/0210_atendimento_relacionamento.sql",import.meta.url),"utf8");
+    await q(relacionamento);await q(relacionamento);
+    const operacao=readFileSync(new URL("../supabase/migrations/0215_presenca_automacao_avatar.sql",import.meta.url),"utf8");await q(operacao);await q(operacao);
     const [equipe,caixa,sla,attr,pessoa,perfilAntigo,semMapa,conv]=Array.from({length:8},randomUUID);
     const horas=[{dia_semana:1,aberto:true,abre:"08:00",fecha:"18:00"},{dia_semana:5,aberto:true,abre:"08:00",fecha:"18:00"}];
     const base={descricao:null,ativo:true,fuso:"America/Sao_Paulo",configuracao_origem:{}};
@@ -50,6 +61,44 @@ test("equipes, caixas, SLA, atributos e preservação das associações importad
     assert.equal((await um("select atributos_conversa->>'tipo' v from atendimento_conversas where id=$1",[conv])).v,"A");
     await q("delete from atendimento_filas_membros where user_id=$1",[pessoa]);await gravarOrganizacao(db,dados,true);
     assert.equal((await um("select count(*)::int n from atendimento_filas_membros")).n,0);
+    const filtro=[{campo:"canal",operador:"igual",valor:"whatsapp"}];
+    assert.equal((await q("select * from fn_atendimento_resultados_segmento($1,$2,1)",[pessoa,JSON.stringify(filtro)])).rowCount,0);
+    await q("delete from atendimento_permissoes where user_id=$1",[pessoa]);
+    await q("update profiles set atendimento_recepcao=true where user_id=$1",[pessoa]);
+    assert.equal((await q("select * from fn_atendimento_resultados_segmento($1,$2,1)",[pessoa,JSON.stringify(filtro)])).rowCount,1);
+    const regra=(await um("insert into atendimento_regras(nome,evento,condicoes,acoes)values('QA','mensagem_criada',$1,$2) returning id",[JSON.stringify(filtro),JSON.stringify([{tipo:'etiqueta',valor:'qa'},{tipo:'nota',valor:'synthetic'},{tipo:'mensagem',valor:'retorno sintético'}])])).id;
+    await q("insert into whatsapp_mensagens(conversa_id,direcao,texto)values($1,'entrada','QA')",[conv]);
+    assert.equal((await um("select count(*)::int n from atendimento_regra_execucoes")).n,0);
+    await q("update atendimento_regras set ativo=true where id=$1",[regra]);
+    const mensagem=(await um("insert into whatsapp_mensagens(direcao,texto)values('entrada','QA') returning id")).id;
+    await q("update whatsapp_mensagens set conversa_id=$2 where id=$1",[mensagem,conv]);
+    await q("update whatsapp_mensagens set conversa_id=$2 where id=$1",[mensagem,conv]);
+    assert.equal((await um("select count(*)::int n from atendimento_regra_execucoes where resultado='concluida'")).n,1);
+    assert.equal((await um("select count(*)::int n from atendimento_eventos where acao='nota'")).n,1);
+    const saida=await um("select * from fn_atendimento_reservar_saida_regra()");
+    assert.equal(saida.conversa_id,conv);assert.equal((await q("select * from fn_atendimento_reservar_saida_regra()")).rowCount,0);
+    await q("insert into whatsapp_mensagens(conversa_id,direcao,texto,automacao_saida_id)values($1,'saida','QA',$2)",[conv,saida.id]);
+    assert.equal((await um("select count(*)::int n from atendimento_regra_execucoes")).n,1);
+    await q("update atendimento_regras set ativo=false where id=$1",[regra]);
+    assert.equal((await um("select fn_atendimento_no_expediente($1,'2026-12-07T12:00Z') ok",[caixa])).ok,true);
+    assert.equal((await um("select fn_atendimento_no_expediente($1,'2026-12-07T21:00Z') ok",[caixa])).ok,false);
+    assert.equal((await um("select fn_atendimento_no_expediente(null,now()) ok")).ok,null);
+    const condNota=[{campo:"interna",operador:"igual",valor:"true"}];
+    await q("insert into atendimento_regras(nome,evento,condicoes,acoes,ativo)values('QA Interna','mensagem_criada',$1,$2,true)",[JSON.stringify(condNota),JSON.stringify([{tipo:'nota',valor:'processada'}])]);
+    await q("insert into atendimento_eventos(conversa_id,acao,texto)values($1,'nota','qa nota')",[conv]);
+    assert.equal((await um("select count(*)::int n from atendimento_eventos where texto='processada'")).n,1);
+    assert.equal((await um("select count(*)::int n from atendimento_regra_saidas")).n,1);
+    await q("update atendimento_conversas set responsavel=$2,created_at=now()-interval '30 days' where id=$1",[conv,pessoa]);
+    await q("insert into atendimento_atendentes(user_id,visto_em)values($1,now())",[pessoa]);
+    let ag=await um("select * from fn_atendimento_agentes_ao_vivo($1)",[pessoa]);
+    assert.equal(ag.presenca,'disponivel');assert.equal(Number(ag.resolucao_vencida),1);
+    await q("update atendimento_atendentes set visto_em=now()-interval '3 minutes' where user_id=$1",[pessoa]);
+    assert.equal((await um("select presenca from fn_atendimento_agentes_ao_vivo($1)",[pessoa])).presenca,'offline');
+    await q("update profiles set atendimento_recepcao=false where user_id=$1",[pessoa]);
+    assert.equal((await q("select * from fn_atendimento_agentes_ao_vivo($1)",[pessoa])).rowCount,0);
+    await q("insert into atendimento_satisfacao(conversa_id,agente,token_hash,estado,nota,respondida_em)values($1,$2,'teste','enviada',5,now())",[conv,pessoa]);
+    assert.deepEqual((await um("select notas from fn_atendimento_metricas_csat(7)")).notas,[0,0,0,0,1]);
+    assert.equal((await um("select has_table_privilege('authenticated','atendimento_satisfacao','select') ok")).ok,false);
     assert.equal((await um("select has_table_privilege('authenticated','atendimento_conversas_origem','select') ok")).ok,false);
   }finally{await db.end();try{await server.query("drop database "+nome+" with(force)");}finally{await server.end();}}
 });

@@ -34,6 +34,8 @@ export async function POST(request: Request) {
     if (!limite.permitido) return respostaLimite(limite, "autenticação do worker");
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
+  const {entregarSaidasDeRegras}=await import("@/lib/atendimento-regra-saidas");
+  await entregarSaidasDeRegras();
   if (!horarioDeDisparo()) return NextResponse.json({ enviados: 0, motivo: "fora do horário" });
   const db = supabaseAdmin(), agora = new Date().toISOString(), inicio = Date.now();
 

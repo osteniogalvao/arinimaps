@@ -4,12 +4,89 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compileFunction } from "node:vm";
 import { createHash, randomUUID } from "node:crypto";
+import * as crypto from "node:crypto";
+import sharp from "sharp";
 import ts from "typescript";
 function carregar(arquivo,deps={},processo=process) {
   const js=ts.transpileModule(readFileSync(new URL("../src/"+arquivo,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const m={};compileFunction(js,["require","exports","process"])(id=>{assert.ok(Object.hasOwn(deps,id),id);return deps[id];},m,processo);return m;
 }
 const origemSintetica = "https://anexos.example.invalid";
+test("Foto do WhatsApp aceita somente CDN da conta, guarda imagem válida como privada e preserva cópia após recusa",async()=>{
+  const id=randomUUID(),docs=new Map();let tentativa=null,atual=null,chamadas=0;
+  const db={from(){let alteracao;let corte=null;const q={update(x){alteracao=x;return q;},or(v){corte=v.split(".lt.")[1];return q;},eq(){return q;},select(){return q;},async maybeSingle(){
+    if(corte&&tentativa&&tentativa>=corte)return {data:null,error:null};
+    if(alteracao.avatar_tentativa_em)tentativa=alteracao.avatar_tentativa_em;
+    if(alteracao.avatar_arquivo)atual=alteracao.avatar_arquivo;
+    return {data:{id},error:null};
+  }};return q;},storage:{from(t){assert.equal(t,"docs");return{async upload(k,b,op){assert.equal(op.upsert,false);docs.set(k,b);return{error:null};}};}}};
+  let origem="https://fora.example.invalid/imagem.jpg";
+  const deps={"server-only":{},"node:crypto":crypto,sharp:{default:sharp},"@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/whatsapp/evolution":{evolutionFotoContato:async()=>origem}};
+  const lib=carregar("lib/atendimento-avatar.ts",deps);
+  const png=await sharp({create:{width:12,height:8,channels:3,background:"#789"}}).png().toBuffer();
+  const simular=async(url,opt)=>{chamadas++;assert.equal(opt.redirect,"error");assert.ok(url.startsWith("https://pps.whatsapp.net/"));return new Response(new Uint8Array(png));};
+  assert.equal(await lib.atualizarAvatar(id,"5511000000000",true,simular),"indisponivel");assert.equal(chamadas,0);
+  origem="https://pps.whatsapp.net/avatar.jpg";tentativa=null;
+  assert.equal(await lib.atualizarAvatar(id,"5511000000000",false,simular),"atualizada");
+  assert.equal((await sharp(docs.get(atual)).metadata()).format,"webp");
+  assert.equal(await lib.atualizarAvatar(id,"5511000000000",true,simular),"recente");assert.equal(chamadas,1);
+  const original=atual;origem=null;tentativa=null;
+  assert.equal(await lib.atualizarAvatar(id,"5511000000000",true,simular),"indisponivel");assert.equal(atual,original);
+  assert.ok(!lib.cdnAvatar("https://example.invalid/whatsapp.net"));assert.ok(!lib.cdnAvatar("http://pps.whatsapp.net/a"));
+});
+test("Caixa respeita a equipe explícita, permite ao membro assumir e mantém o acesso destacado da triagem",async()=>{
+  const a=ambiente(),equipe=randomUUID(),caixa=randomUUID();
+  a.c.fila_equipe_id=equipe;a.c.fila_caixa_id=caixa;
+  a.como(a.vendas,["comercial"]);a.c.setor="comercial";
+  a.tab.atendimento_filas_membros.push({user_id:a.vendas,fila_id:caixa});
+  assert.equal((await a.get()).status,403);
+  a.c.setor=null;a.tab.atendimento_filas_membros.push({user_id:a.vendas,fila_id:equipe});
+  assert.equal((await a.get()).status,200);assert.equal((await a.post({acao:"assumir"})).status,200);
+  assert.equal(a.c.responsavel,a.vendas);
+});
+
+test("Satisfação usa convite único por conversa, recusa respostas repetidas e protege contatos bloqueados",async()=>{
+  const c={id:randomUUID(),telefone:"site:qa",fila_caixa_id:randomUUID()},pessoa=randomUUID(),envios=[];
+  const tab={atendimento_filas:[{id:c.fila_caixa_id,tipo:"caixa",ativo:true,pesquisa_satisfacao:false}],atendimento_bloqueados:[],atendimento_satisfacao:[],whatsapp_mensagens:[]};
+  const db={from(t){
+    const filtros=[];let alterar=null,criar=null;
+    const run=()=>{
+      let linha=tab[t].find(r=>filtros.every(f=>f(r)));
+      if(criar){
+        if(tab[t].some(r=>r.conversa_id===criar.conversa_id))linha=null;
+        else{linha={id:randomUUID(),created_at:new Date().toISOString(),estado:"preparada",respondida_em:null,...criar};tab[t].push(linha);}
+      }
+      if(alterar&&linha)Object.assign(linha,alterar);
+      return {data:linha||null,error:null};
+    };
+    const q={select(){return q;},eq(k,v){filtros.push(r=>r[k]===v);return q;},is(k,v){return q.eq(k,v);},in(k,v){filtros.push(r=>v.includes(r[k]));return q;},gt(k,v){filtros.push(r=>r[k]>v);return q;},
+      update(x){alterar=x;return q;},upsert(x){criar=x;return q;},async insert(x){tab[t].push(x);return{error:null};},async maybeSingle(){return run();},then(ok,no){return Promise.resolve().then(run).then(ok,no);}};
+    return q;
+  }};
+  const deps={"server-only":{},"node:crypto":crypto,"@/lib/atendimento-preferencias":carregar("lib/atendimento-preferencias.ts"),"@/lib/supabase/admin":{supabaseAdmin:()=>db},"@/lib/meta-mensagens":{canalDoContato:()=>"site",enviarPeloCanal:async(_,t)=>{envios.push(t);return "";}}};
+  const lib=carregar("lib/atendimento-satisfacao.ts",deps,{env:{NEXT_PUBLIC_SITE_URL:"https://local.invalid"}});
+  await lib.convidarParaPesquisa(c,pessoa);assert.equal(envios.length,0);
+  tab.atendimento_filas[0].pesquisa_satisfacao=true;tab.atendimento_bloqueados.push({telefone:c.telefone});
+  await lib.convidarParaPesquisa(c,pessoa);assert.equal(envios.length,0);tab.atendimento_bloqueados.length=0;
+  await Promise.all([lib.convidarParaPesquisa(c,pessoa),lib.convidarParaPesquisa(c,pessoa)]);
+  assert.equal(envios.length,1);assert.equal(tab.whatsapp_mensagens.length,1);assert.equal(tab.atendimento_satisfacao[0].estado,"enviada");
+  const token=envios[0].split("#")[1];assert.equal(tab.atendimento_satisfacao[0].token_hash,lib.resumoToken(token));assert.notEqual(token,tab.atendimento_satisfacao[0].token_hash);
+  const api=carregar("app/api/atendimento/avaliar/route.ts",{...deps,"@/lib/atendimento-satisfacao":lib,"@/lib/seguranca/limite":{ipDoPedido:()=>"teste",limitar:async()=>({permitido:true})}});
+  const avaliar=(v)=>api.POST(new Request("https://local.invalid/api/atendimento/avaliar",{method:"POST",body:JSON.stringify(v)}));
+  assert.equal((await avaliar({token,nota:0,comentario:""})).status,400);
+  assert.equal((await avaliar({token,nota:4,comentario:"QA"})).status,200);
+  assert.equal((await avaliar({token,nota:1,comentario:""})).status,410);assert.equal(tab.atendimento_satisfacao[0].nota,4);
+});
+
+test("Valida as condições, os passos das macros e os tipos de ações configuráveis",()=>{
+  const r=carregar("lib/atendimento-relacionamento.ts"),m=carregar("lib/atendimento-macros.ts");
+  const campo={campo:"etapa",operador:"igual",valor:"negociacao"};
+  assert.ok(r.condicoesValidas([campo]));assert.ok(!r.condicoesValidas([{...campo,campo:"campo_inexistente"}]));
+  assert.ok(r.acoesValidas([{tipo:"mensagem",valor:"QA"},{tipo:"prioridade",valor:"alta"}]));
+  assert.ok(!r.acoesValidas([{tipo:"prioridade",valor:"sem_valor"}]));
+  const a=[{tipo:"prioridade",valor:"urgente"},{tipo:"remover_etiqueta",texto:"qa"},{tipo:"atribuir",setor:"comercial",responsavel:randomUUID()},{tipo:"equipe",equipe:randomUUID()}];
+  assert.deepEqual(m.limparPassos(a,["comercial"]),a);
+});
 const anexosLegado = carregar("lib/atendimento-anexos-legado.ts", { "server-only": {}, "node:crypto": { createHash } }, {
   env: { ATENDIMENTO_MIDIA_LEGADO_HOST_SHA256: createHash("sha256").update(new URL(origemSintetica).hostname).digest("hex") },
 });
@@ -17,7 +94,7 @@ const setores=carregar("lib/setores.ts"), regras=carregar("lib/crmSetores.ts"),r
 function ambiente() {
   const dono=randomUUID(),vendas=randomUUID(),juridico=randomUUID(),recepcao=randomUUID(),id=randomUUID(),funil=randomUUID();
   const c={id,codigo:"AT-QA",telefone:"5511000000000",nome:"Contato sintético",setor:null,responsavel:null,status:"aberta",crm_item_id:null,opportunity_id:null,nao_lidas:1,etiquetas:[],resolvida_em:null};
-  const tab={atendimento_conversas:[c],profiles:[{user_id:dono,role:"admin_central",ativo:true},{user_id:vendas,role:"analista_arini",setores:["comercial"],ativo:true},{user_id:juridico,role:"analista_arini",setores:["juridico"],ativo:true},{user_id:recepcao,role:"analista_arini",setores:["suporte"],ativo:true,atendimento_recepcao:true}],atendimento_eventos:[],crm_itens:[],crm_item_eventos:[],whatsapp_mensagens:[],opportunity_events:[],
+  const tab={atendimento_conversas:[c],atendimento_menu:[{id:1,ocultar_assinatura:false}],profiles:[{user_id:dono,role:"admin_central",ativo:true},{user_id:vendas,role:"analista_arini",setores:["comercial"],ativo:true},{user_id:juridico,role:"analista_arini",setores:["juridico"],ativo:true},{user_id:recepcao,role:"analista_arini",setores:["suporte"],ativo:true,atendimento_recepcao:true}],atendimento_eventos:[],crm_itens:[],crm_item_eventos:[],whatsapp_mensagens:[],opportunity_events:[],
     atendimento_respostas:[],crm_pipelines:[{id:funil,nome:"Vendas",setor:"comercial",ativo:true}],crm_etapas:[{id:randomUUID(),pipeline_id:funil,ordem:0,nome:"Entrada",sla_horas:24,final:false}],
     atendimento_contato_notas:[],atendimento_bloqueados:[],atendimento_atendentes:[],atendimento_etiquetas:[],atendimento_permissoes:[],atendimento_filas_membros:[]};
   let ator={userId:dono,ehArini:true,setores:setores.SETOR_IDS};const envios=[],avisos=[];

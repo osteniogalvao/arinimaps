@@ -42,8 +42,11 @@ async function regras(autor: string, userId: string, r: Record<string, unknown>)
   const ufs = (Array.isArray(r.ufs) ? r.ufs : typeof r.ufs === "string" ? r.ufs.split(/[\s,;]+/) : [])
     .map((u) => String(u).trim().toUpperCase()).filter((u) => UFS.includes(u));
   const limite = Number(r.limite_dia) > 0 ? Math.min(500, Math.round(Number(r.limite_dia))) : null;
-  const pausa = typeof r.pausa_ate === "string" && r.pausa_ate ? new Date(`${r.pausa_ate}T23:59:00-03:00`) : null;
-  if (pausa && Number.isNaN(+pausa)) return NextResponse.json({ error: "Data da pausa inválida." }, { status: 400 });
+  const data = r.pausa_ate ?? "";
+  const dia = typeof data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data) ? new Date(data + "T00:00:00Z") : null;
+  const valida = dia && Number.isFinite(+dia) && dia.toISOString().slice(0, 10) === data;
+  const pausa = valida ? new Date(data + "T23:59:59.999-03:00") : null;
+  if (data !== "" && !valida) return NextResponse.json({ error: "Data da pausa inválida." }, { status: 400 });
   const mud = { rodizio_peso: peso, rodizio_tipos: [...new Set(tipos)], rodizio_ufs: [...new Set(ufs)], rodizio_limite_dia: limite,
     rodizio_pausa_ate: pausa ? pausa.toISOString() : null };
   const { error } = await admin.from("profiles").update(mud).eq("user_id", userId);

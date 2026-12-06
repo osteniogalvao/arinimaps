@@ -51,7 +51,7 @@ function Escolhas({ opcoes, marcados, mudar }: { opcoes: Opcao[]; marcados: stri
  * Campanhas do atendimento (0182), como no CRM da Arini Negócios: disparo pelo
  * WhatsApp para quem já conversou com a ARINI, e campanha "ao vivo" no chat do site.
  */
-export default function CampanhasAtendimento({ setores, perfis }: { setores: Opcao[]; perfis: Opcao[] }) {
+export default function CampanhasAtendimento({ setores, perfis, caixas }: { setores: Opcao[]; perfis: Opcao[]; caixas:Opcao[] }) {
   const [campanhas, setCampanhas] = useState<Campanha[]>([]);
   const [pode, setPode] = useState(false);
   const [aba, setAba] = useState<TipoCampanha>("disparo");
@@ -199,6 +199,9 @@ export default function CampanhasAtendimento({ setores, perfis }: { setores: Opc
                   }} /> Somente conversas abertas ou aguardando resposta
                 </label>
                 <div><span className={ROTULO}>Setor da conversa (nenhum = todos)</span>
+                  <label className="block text-sm">Caixa de entrada<select className={CAMPO_COMPACTO+" mt-1 w-full"} value={form.disparo.caixa_id||""} onChange={e=>{setForm({...form,disparo:{...form.disparo,caixa_id:e.target.value}});setPrevia(null);}}><option value="">Todas as caixas</option>{caixas.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+                  {(["etapas","origens"] as const).map(campo=><label key={campo} className="block text-sm">{campo==="etapas"?"Etapas do funil":"Origens do lead"} (separadas por vírgula)
+                    <input className={CAMPO_COMPACTO+" mt-1 w-full"} defaultValue={(form.disparo[campo]??[]).join(", ")} onBlur={e=>{setForm({...form,disparo:{...form.disparo,[campo]:e.target.value.split(",").map(v=>v.trim().toLowerCase()).filter(Boolean)}});setPrevia(null);}}/></label>)}
                   <Escolhas opcoes={[{ id: "central", nome: "Caixa central" }, ...setores]} marcados={form.disparo.setores} mudar={(v) => { setForm({ ...form, disparo: { ...form.disparo, setores: v } }); setPrevia(null); }} />
                 </div>
                 <div><span className={ROTULO}>Perfil do contato (nenhum = todos)</span>

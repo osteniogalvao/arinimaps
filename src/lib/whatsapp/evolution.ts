@@ -24,6 +24,16 @@ export class EvolutionErro extends Error {
 export const evolutionConfigurada = () =>
   !!process.env.EVOLUTION_API_URL && !!process.env.EVOLUTION_API_KEY && !!process.env.EVOLUTION_INSTANCE;
 
+export async function evolutionFotoContato(numero:string):Promise<string|null>{
+  if(!evolutionConfigurada()||!/^\d{10,15}$/.test(numero))return null;
+  const r=await fetch(base()+"/chat/fetchProfilePictureUrl/"+encodeURIComponent(instancia()),{
+    method:"POST",headers:{apikey:process.env.EVOLUTION_API_KEY!,"Content-Type":"application/json"},
+    body:JSON.stringify({number:numero}),cache:"no-store",signal:AbortSignal.timeout(6000),
+  });
+  if(!r.ok)return null;
+  const j=await r.json();return typeof j.profilePictureUrl==="string"?j.profilePictureUrl:null;
+}
+
 const base = () => process.env.EVOLUTION_API_URL!.replace(/\/+$/, "");
 const instancia = (canal?: string) => canal || process.env.EVOLUTION_INSTANCE!;
 

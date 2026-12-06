@@ -1,3 +1,4 @@
+import AtendimentoAoVivo from "@/components/atendimento/AtendimentoAoVivo";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CheckCircle2, Clock, Inbox, MessageCircleWarning, Timer } from "lucide-react";
@@ -164,6 +165,7 @@ export default async function RelatoriosAtendimento({ searchParams }: PageProps<
         subtitulo="Volume, fila e tempo de resposta por setor e por pessoa. A primeira resposta conta a partir da primeira mensagem do cliente até a primeira resposta de alguém da equipe (o menu automático não conta)."
         acoes={<Link href="/admin/atendimento" className="btn-contorno px-4 py-2 text-sm">Voltar ao atendimento</Link>}
       />
+      <AtendimentoAoVivo/>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <nav aria-label="Período" className="flex flex-wrap gap-2">

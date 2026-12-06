@@ -44,6 +44,13 @@ function varrerFront(dir, achados = []) {
 // Rotas que, de propósito, não usam a sessão do Supabase: cada uma tem a sua
 // própria trava, conferida na revisão manual.
 const EXCECOES_AUTH = {
+  "/api/contato-imobiliaria": "pedido comercial público com aceite, validação, limite por IP e gravação sem consulta à ficha",
+  "/api/atendimento/v1/conversas": "GET e PATCH exigem token individual com validade, escopo e caixa conferidos na transação",
+  "/api/bot/v1/conversas/[id]": "token do bot ativo limitado à própria caixa, conversa livre e contato permitido",
+  "/api/bot/v1/etiquetas": "token do bot e alçada da caixa reconferidos no banco ao etiquetar",
+  "/api/bot/v1/mensagens": "token do bot ativo, caixa autorizada e reserva do comando",
+  "/api/bot/v1/transferir": "token do bot e revalidação da conversa ao repassar à equipe",
+  "/api/interno/integracoes-atendimento": "chave interna do worker SAUDE_TOKEN comparada em tempo constante",
   "/api/widget/[token]/[operacao]": "chat externo: instalação ativa, origem HTTPS exata, token de sessão do visitante vinculado à origem e à caixa, limites por IP e sessão",
   "/api/asaas/webhook": "token do webhook (ASAAS_WEBHOOK_TOKEN)",
   "/api/asaas/nfse-tecnologia": "token fiscal da conta Tecnologia, comparação em tempo constante e conciliação pela API do emitente",
@@ -67,7 +74,11 @@ const EXCECOES_AUTH = {
   "/api/interno/juridico-assinaturas": "worker dos lembretes de assinatura, autenticado por x-saude-token, segredo não vazio e comparação em tempo constante",
   "/api/assinar/[token]": "signatário de fora (sem conta) da assinatura eletrônica do Jurídico: token uuid pessoal, nome e CPF conferidos com o cadastro, hash do PDF conferido, limite por IP e por signatário nos erros",
   "/api/integracao/negocios/imoveis": "CRM da Arini Negócios (servidor a servidor): x-integracao-token = INTEGRACAO_NEGOCIOS_TOKEN, mínimo 24 caracteres, comparação em tempo constante, limite por IP nas negadas; fotos só de *.supabase.co/*.r2.dev",
+  "/api/atendimento/avaliar": "convite aleatório de 256 bits, hash comparado no servidor, expiração e resposta única, sem leitura pública",
   "/api/interno/campanhas": "worker das campanhas autenticado por x-saude-token, segredo não vazio e comparação em tempo constante; o .or usa só a data do servidor",
+  "/api/webhooks/email": "GET informa o serviço; POST confere o segredo exclusivo da caixa ou assinatura Svix com timestamp",
+  "/api/webhooks/sms": "GET informa o serviço; POST exige caixa ativa, credencial específica e destinatário compatível",
+  "/api/webhooks/api": "GET informa o serviço; POST exige identificador da caixa ativa e sua credencial exclusiva",
   "/api/webhooks/whatsapp": "webhook da Meta: GET confere WHATSAPP_VERIFY_TOKEN, POST confere a assinatura HMAC (WHATSAPP_APP_SECRET)",
   "/api/webhooks/whatsapp/evolution": "webhook da Evolution: POST confere EVOLUTION_WEBHOOK_TOKEN (query ou cabeçalho, comparação em tempo constante)",
   "/api/webhooks/telegram": "webhook do bot do Telegram: POST confere TELEGRAM_WEBHOOK_SECRET no cabeçalho, comparação em tempo constante",
@@ -84,6 +95,7 @@ const LEITURA_PUBLICA_CONFERIDA = {
   "/api/empreendimentos/[id]/espelho": "estoque de lotes anunciados, com limite de pedidos; o prazo pessoal exige sessão, e POST/PATCH validam o ator",
   "/api/imoveis/[id]/consulta-rural": "relatório de anúncio publicado para contas autenticadas; imóveis privados exigem equipe ou responsável",
   "/api/vitrine/abrir": "resumo de anúncio publicado, cota assinada e limite de pedidos por IP",
+  "/api/marketing/pixels": "documento de medição isolado por CSP sandbox sem mesma origem, reservado à vitrine pública sem sessão",
   "/api/feeds/portais": "feed XML para os portais: só imóveis publicados, os mesmos dados do anúncio",
 };
 

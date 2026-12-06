@@ -25,7 +25,7 @@ async function ler(tabela,campos,ordem="id",filtro={}) {
   return itens;
 }
 export async function capturarOrganizacao(pasta) {
-  const [equipes,caixas,memEquipes,memCaixas,politicas,horarios,atributos,conversas,leads]=await Promise.all([
+  const [equipes,caixas,memEquipes,memCaixas,politicas,horarios,atributos,conversas,leads,campanhas]=await Promise.all([
     ler("atendimento_teams","id,nome,descricao"),
     ler("atendimento_inboxes","id,nome,canal,ativo,sla_policy_id,fuso,csat_ativo,pre_chat_ativo,pre_chat_campos,horario_comercial_ativo,saudacao_ativa,saudacao_texto,mensagem_ausencia,auto_atribuicao,auto_atribuicao_limite,permite_responder_apos_resolver,bloquear_conversa_encerrada,widget_cor"),
     ler("atendimento_team_members","team_id,profile_id","team_id,profile_id"),ler("atendimento_inbox_members","inbox_id,profile_id","inbox_id,profile_id"),
@@ -33,6 +33,7 @@ export async function capturarOrganizacao(pasta) {
     ler("atendimento_business_hours","id,inbox_id,dia_semana,aberto,abre,fecha"),
     ler("atendimento_custom_attributes","id,chave,nome,descricao,tipo,opcoes,aplica_a"),
     ler("conversations","id,team_id,inbox_id,lead_id,custom_attributes"),ler("leads","id,custom_attributes"),
+    ler("atendimento_campaigns","id,nome,tipo,status,inbox_id,mensagem,publico,created_at,agendado_para,enviados,falhas","id",{status:"eq.rascunho",tipo:"eq.disparo"}),
   ]);
   const membros=[...memEquipes.map(m=>({fila_id:m.team_id,perfil_antigo:m.profile_id})),...memCaixas.map(m=>({fila_id:m.inbox_id,perfil_antigo:m.profile_id}))];
   const ids=[...new Set(membros.map(m=>m.perfil_antigo))];
@@ -50,7 +51,7 @@ export async function capturarOrganizacao(pasta) {
     ...caixas.map(({id,nome,canal,ativo,sla_policy_id,fuso,...opcoes})=>({id,nome,tipo:"caixa",descricao:null,canal,ativo,politica_id:sla_policy_id,fuso,
       horarios:horarios.filter(h=>h.inbox_id===id).map(({dia_semana,aberto,abre,fecha})=>({dia_semana,aberto,abre,fecha})),configuracao_origem:opcoes})),
   ];
-  return {politicas,filas,atributos,membros,perfis,conversas:conversas.map(c=>({id_antigo:c.id,telefone:fones.get(c.id)??null,
+  return {politicas,filas,atributos,membros,perfis,campanhas,conversas:conversas.map(c=>({id_antigo:c.id,lead_antigo_id:c.lead_id,telefone:fones.get(c.id)??null,
     equipe_id:c.team_id,caixa_id:c.inbox_id,atributos_conversa:c.custom_attributes||{},atributos_contato:contatos.get(c.lead_id)||{}}))};
 }
 
@@ -60,8 +61,17 @@ export async function gravarOrganizacao(db,dados,aplicar=false) {
     await db.query("select pg_advisory_xact_lock(hashtext('importar_organizacao_atendimento'))");
     const result={};
     async function inserir(tabela,linhas) {
+      const colunas={
+        atendimento_politicas_sla:"id,nome,descricao,primeira_resposta_min,proxima_resposta_min,resolucao_min,apenas_horario_comercial",
+        atendimento_filas:"id,tipo,nome,descricao,canal,ativo,politica_id,fuso,horarios,configuracao_origem",
+        atendimento_atributos:"id,chave,nome,descricao,tipo,aplica_a,opcoes",
+        atendimento_filas_membros_origem:"fila_id,perfil_antigo",atendimento_filas_membros:"fila_id,user_id",
+        atendimento_conversas_origem:"id_antigo,conversa_id,equipe_id,caixa_id,atributos_conversa,atributos_contato",
+        atendimento_campanhas:"id,nome,tipo,mensagem,publico,status,created_at",
+      }[tabela];
+      exigir(colunas,"Tabela fora da importação.");
       const t="public."+tabela;
-      const r=await db.query(`insert into ${t} select * from jsonb_populate_recordset(null::${t},$1) on conflict do nothing`,[JSON.stringify(linhas)]);
+      const r=await db.query(`insert into ${t} (${colunas}) select ${colunas} from jsonb_populate_recordset(null::${t},$1) on conflict do nothing`,[JSON.stringify(linhas)]);
       result[tabela]=r.rowCount;
     }
     await inserir("atendimento_politicas_sla",dados.politicas);await inserir("atendimento_filas",dados.filas);await inserir("atendimento_atributos",dados.atributos);
@@ -92,6 +102,19 @@ export async function gravarOrganizacao(db,dados,aplicar=false) {
       and c.setor is null and 'crm-antigo'=any(c.etiquetas) and c.fila_equipe_id is null and c.fila_caixa_id is null
       and c.atributos_conversa='{}' and c.atributos_contato='{}'`,[novas]);
     result.conversas_historicas_associadas=atualizadas.rowCount;
+    if(dados.campanhas && (await db.query("select to_regclass('public.atendimento_segmentos') pronta")).rows[0].pronta){
+      const vinculos=await db.query(`update atendimento_conversas_origem h set lead_antigo_id=s.lead_antigo_id
+        from jsonb_to_recordset($1) s(id_antigo uuid,lead_antigo_id uuid),crm_antigo_registros r
+        where h.id_antigo=s.id_antigo and h.lead_antigo_id is null and r.tabela='leads' and r.id_antigo=s.lead_antigo_id`,[JSON.stringify(dados.conversas)]);
+      result.vinculos_lead=vinculos.rowCount;
+      const rascunhos=dados.campanhas.map(c=>{
+        exigir(c.tipo==="disparo" && c.status==="rascunho" && !c.agendado_para && !c.enviados && !c.falhas && c.publico?.modo==="disparo",
+          "O lote de campanha precisa conter somente rascunhos sem atividade.");
+        return {id:c.id,nome:c.nome,tipo:"disparo",status:"rascunho",mensagem:c.mensagem,created_at:c.created_at,
+          publico:{dias:0,setores:[],perfis:[],etiquetas:[],sem_etiquetas:[],caixa_id:c.inbox_id,etapas:c.publico.etapas||[],origens:c.publico.origens||[],somente_abertas:c.publico.somenteConversaAberta===true}};
+      });
+      await inserir("atendimento_campanhas",rascunhos);
+    }
     await db.query(aplicar?"commit":"rollback");
     return result;
   } catch(e) {await db.query("rollback");throw e;}

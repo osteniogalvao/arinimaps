@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { avisarEntradaExterna, crmAutomatico } from "@/lib/atendimento";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { CorpoMuitoGrande, limitarFluxo } from "@/lib/seguranca/corpo-limitado";
 import { enviarWebhookHttps } from "@/lib/seguranca/webhook-https";
@@ -38,7 +39,7 @@ function itensEmail(d:Registro) {
   return (Array.isArray(para)?para:[para]).map(x=>enderecoCanal(x,"email")).filter(Boolean);
 }
 function autenticado(req:Request,raw:string,segredo:string,tipo:TipoCanalExterno) {
-  const cab=req.headers.get("authorization")?.match(/^Bearer +(.+)$/i)?.[1]||req.headers.get("x-arini-secret")||new URL(req.url).searchParams.get("secret")||"";
+  const cab=req.headers.get("authorization")?.match(/^Bearer +(.+)$/i)?.[1]||req.headers.get("x-arini-secret")||"";
   if(cab && igual(cab,segredo))return true;
   if(tipo!=="email" || !segredo.startsWith("whsec_"))return false;
   const id=req.headers.get("svix-id"),ts=req.headers.get("svix-timestamp")||"",sigs=req.headers.get("svix-signature")||"";
@@ -105,8 +106,19 @@ export async function receberCanalExterno(req:Request,tipo:TipoCanalExterno) {
     const msg=normalizarEntrada(tipo,p,req.headers.get("idempotency-key"));
     const {data:resultado,error:falha}=await db.rpc("fn_entrada_canal_externo",{p_canal:canal.id,p_tipo:tipo,p_destino:msg.destino,p_evento:msg.evento,p_nome:msg.nome,p_texto:msg.mensagem,p_momento:null});
     if(falha)throw new ErroCanal("Não foi possível registrar a mensagem.",falha.code==="22023"?409:503);
+    if (!resultado?.bloqueado && !resultado?.duplicate && resultado?.conversation_id) {
+      await Promise.all([crmAutomatico(resultado.conversation_id), avisarEntradaExterna(resultado.conversation_id, createHash("sha256").update(msg.evento).digest("hex"))]);
+    }
     return Response.json({ok:true,...(resultado?.bloqueado?{ignored:true}:resultado)});
   }catch(e){return Response.json({error:e instanceof ErroCanal?e.message:e instanceof CorpoMuitoGrande?"Corpo muito grande.":"Canal indisponível."},{status:e instanceof ErroCanal?e.status:e instanceof CorpoMuitoGrande?413:503})}
+}
+
+export async function canalExternoDisponivel(telefone: string) {
+  const [tipo, id] = telefone.split(":");
+  if (!["api", "email", "sms"].includes(tipo) || !credencialCanal(id || "")) return false;
+  const { data, error } = await supabaseAdmin().from("atendimento_canais_externos")
+    .select("id,ativo,tipo,endpoint_saida,remetente").eq("id", id).eq("tipo", tipo).eq("ativo", true).maybeSingle();
+  return !error && !!data && (tipo === "email" ? !!data.remetente : !!data.endpoint_saida);
 }
 
 export async function responderCanalExterno(telefone:string,textoMensagem:string) {
@@ -130,7 +142,7 @@ export async function responderCanalExterno(telefone:string,textoMensagem:string
     url=c.endpoint_saida||"";
     const {data:conversa,error:indisponivel}=await db.from("atendimento_conversas").select("id").eq("telefone",telefone).single();
     if(indisponivel||!conversa)throw new Error("Conversa indisponível.");
-    corpo=JSON.stringify({evento:"mensagem_enviada",timestamp:new Date().toISOString(),dados:{conversation_id:conversa.id,contato_id:contato!.destino,texto:textoMensagem,media:null}});
+    corpo=JSON.stringify({evento:"mensagem_enviada",enviado_em:new Date().toISOString(),dados:{conversation_id:conversa.id,contato_id:contato!.destino,texto:textoMensagem,media:null}});
     headers["X-Arini-Evento"]="mensagem_enviada";headers["X-Arini-Signature"]="sha256="+createHmac("sha256",cred.saida).update(corpo).digest("hex");
   }
   const {status}=await enviarWebhookHttps(url,corpo,headers);

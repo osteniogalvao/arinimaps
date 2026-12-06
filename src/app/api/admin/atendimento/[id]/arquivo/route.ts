@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
-import { enviarArquivoWhatsapp, MetaErro } from "@/lib/meta";
+import { enviarMidiaNaConversa } from "@/lib/whatsapp/midia-saida";
+import { MetaErro } from "@/lib/meta";
 import { contatoSocial } from "@/lib/meta-mensagens";
 import { limitar, respostaLimite } from "@/lib/seguranca/limite";
 import { atorAtendimento, eventoAtendimento, falta0156, papelAtendimento, podeTriar, podeVer, type Conversa } from "@/lib/atendimento";
@@ -9,8 +10,7 @@ import { atorAtendimento, eventoAtendimento, falta0156, papelAtendimento, podeTr
 /**
  * Anexar arquivo e mandar áudio gravado no Atendimento (o CRM da Arini Negócios
  * tinha os dois; auditoria de 01/12/2026). Recebe o arquivo em multipart,
- * manda pelo WhatsApp (Evolution) e registra a mensagem na conversa. O arquivo
- * não fica guardado na ARINI: a conversa mostra o que a Evolution guardou.
+ * guarda uma cópia privada no CRM e envia pelo WhatsApp.
  */
 const UUID = /^[0-9a-f-]{36}$/i;
 const LIMITE = 16 * 1024 * 1024; // limite de mídia do WhatsApp
@@ -51,25 +51,18 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/atend
   const mime = (arq.type || "application/octet-stream").split(";")[0].trim().toLowerCase();
   const tipo = tipoDe(mime, gravado);
   const nome = (arq.name || `arquivo-${Date.now()}`).replace(/[^\w.\- ]+/g, "_").slice(0, 120);
-  const base64 = Buffer.from(await arq.arrayBuffer()).toString("base64");
-
-  let waId: string;
+  const envioId = form?.get("envio_id");
+  if (envioId && (typeof envioId !== "string" || !UUID.test(envioId))) return NextResponse.json({error:"Envio inválido."},{status:400});
   try {
-    waId = await enviarArquivoWhatsapp(c.telefone, { tipo, base64, mimetype: mime, nome, legenda: tipo === "audio" ? undefined : legenda });
+    const r = await enviarMidiaNaConversa({id:typeof envioId==="string"?envioId:undefined,conversa:c.id,
+      oportunidade:c.opportunity_id,autor:a.userId,telefone:c.telefone,dados:Buffer.from(await arq.arrayBuffer()),mime,tipo,nome,legenda});
+    if (r.duplicada) return NextResponse.json({ok:true,id:r.id});
   } catch (e) {
-    if (e instanceof MetaErro) return NextResponse.json({ error: e.mensagem }, { status: 400 });
-    console.error("atendimento arquivo:", e);
-    return NextResponse.json({ error: "Falha ao enviar o arquivo." }, { status: 500 });
+    if(e instanceof MetaErro)return NextResponse.json({error:e.mensagem},{status:400});
+    return NextResponse.json({error:e instanceof Error?e.message:"Falha ao enviar o arquivo."},{status:503});
   }
-
   const rotulo = tipo === "audio" ? "Áudio" : tipo === "image" ? "Foto" : tipo === "video" ? "Vídeo" : `Arquivo: ${nome}`;
-  const texto = tipo === "audio" ? "[audio]" : legenda ? `${legenda}` : `[${tipo}]`;
   const agora = new Date().toISOString();
-  const { error: e2 } = await admin.from("whatsapp_mensagens").insert({
-    wa_id: waId, telefone: c.telefone, direcao: "saida", tipo, texto: tipo === "document" && !legenda ? `[document] ${nome}` : texto,
-    conversa_id: c.id, opportunity_id: c.opportunity_id, enviado_por: a.userId, status: "sent",
-  });
-  if (e2) return NextResponse.json({ error: "O WhatsApp aceitou o arquivo, mas o registro local falhou. Confira antes de reenviar." }, { status: 503 });
   const mud: Record<string, unknown> = { ultima_saida_em: agora, ultima_mensagem_em: agora, ultimo_texto: rotulo.slice(0, 300), nao_lidas: 0 };
   if (!c.responsavel) mud.responsavel = a.userId;
   if (c.status === "resolvida") { mud.status = "aberta"; mud.resolvida_em = null; }

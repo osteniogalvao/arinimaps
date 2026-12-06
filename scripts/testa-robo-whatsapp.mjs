@@ -133,6 +133,7 @@ function montar({ ariLigadaNoMenu = true, respostaIa } = {}) {
   const enviados = [], imagens = [], avisos = [], perguntasIa = [];
   const pendentes = [];
   const meta = {
+    provedorWhatsapp: () => "meta",
     telefoneWhatsapp: (t) => { const d = String(t ?? "").replace(/\D/g, ""); return d.length >= 12 ? d : "55" + d; },
     enviarImagemWhatsapp: async (tel, url, legenda) => { imagens.push({ tel, url, legenda }); return "img-" + imagens.length; },
   };

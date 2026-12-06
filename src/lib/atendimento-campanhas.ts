@@ -15,6 +15,9 @@ export type PublicoDisparo = {
   /** só quem escreveu nos últimos N dias (0 = qualquer época) */
   dias: number;
   somente_abertas?: boolean;
+  caixa_id?:string;
+  etapas?:string[];
+  origens?:string[];
 };
 /** Campanha "ao vivo" no chat do site. */
 export type PublicoSite = { url_contem: string; segundos: number };
@@ -57,6 +60,8 @@ export function limparPublicoDisparo(v: unknown, setoresValidos: readonly string
   return {
     setores: lista(o.setores).filter((s) => s === "central" || setoresValidos.includes(s)),
     perfis: lista(o.perfis),
+    ...(Array.isArray(o.etapas)?{etapas:lista(o.etapas)}:{}), ...(Array.isArray(o.origens)?{origens:lista(o.origens)}:{}),
+    ...(typeof o.caixa_id==="string" && /^[a-f0-9-]{36}$/i.test(o.caixa_id)?{caixa_id:o.caixa_id}:{}),
     etiquetas: lista(o.etiquetas),
     sem_etiquetas: lista(o.sem_etiquetas),
     dias: Math.min(3650, Math.max(0, dias)),
@@ -76,7 +81,7 @@ export const PUBLICO_SITE_VAZIO: PublicoSite = { url_contem: "", segundos: 15 };
 /** Só número de WhatsApp (sem Instagram, Messenger, Telegram ou chat do site). */
 export const ehNumeroWhatsapp = (telefone: string) => /^\d{10,15}$/.test(telefone);
 
-type Contato = { telefone: string; setor: string | null; perfil_tipo: string | null; etiquetas: string[] | null; ultima_entrada_em: string | null; status?: string };
+type Contato = { telefone: string; setor: string | null; perfil_tipo: string | null; etiquetas: string[] | null; ultima_entrada_em: string | null; status?: string; fila_caixa_id?:string|null; etapa?: string|null; origem?: string|null };
 
 /** O contato entra no público do disparo? (a mesma regra na prévia e ao agendar) */
 export function noPublico(c: Contato, p: PublicoDisparo, agora = Date.now(), bloqueados?: ReadonlySet<string>) {
@@ -86,6 +91,9 @@ export function noPublico(c: Contato, p: PublicoDisparo, agora = Date.now(), blo
   const et = c.etiquetas ?? [];
   if (et.includes(ETIQUETA_SEM_CAMPANHAS)) return false;
   if (p.dias > 0 && agora - new Date(c.ultima_entrada_em).getTime() > p.dias * 86_400_000) return false;
+  if (p.caixa_id && p.caixa_id!==c.fila_caixa_id) return false;
+  if (p.etapas?.length && !p.etapas.includes(c.etapa ?? "")) return false;
+  if (p.origens?.length && !p.origens.includes(c.origem ?? "")) return false;
   if (p.setores.length && !p.setores.includes(c.setor ?? "central")) return false;
   if (p.perfis.length && !p.perfis.includes(c.perfil_tipo ?? "")) return false;
   if (p.etiquetas.length && !p.etiquetas.some((e) => et.includes(e))) return false;
